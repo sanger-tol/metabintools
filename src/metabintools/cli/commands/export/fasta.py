@@ -5,6 +5,7 @@ import click
 from loguru import logger
 
 from metabintools.dataclasses.binset import BinSet
+from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.export.binset_exporter import BinSetExporter
 
 
@@ -62,30 +63,33 @@ def fasta(
 ):
     """Export a BINS file to FASTA."""
     try:
-        logger.info(f"Reading BINS file from {binsfile.name}...")
-        binset = BinSet.read_binsfile(binsfile)
+        with SequenceStore() as sequences:
+            logger.info(f"Reading BINS file from {binsfile.name}...")
+            binset = BinSet.read_binsfile(
+                binsfile, include_sequences=False, sequence_store=sequences
+            )
 
-        outdir_path = Path(outdir)
-        if not outdir_path.exists():
-            logger.info(f"Creating output directory: {outdir_path}")
-            try:
-                outdir_path.mkdir(parents=True, exist_ok=True)
-            except OSError as e:
-                logger.error(f"Failed to create output directory: {e}")
-                raise click.ClickException(
-                    f"Failed to create output directory {outdir}: {e}"
-                )
+            outdir_path = Path(outdir)
+            if not outdir_path.exists():
+                logger.info(f"Creating output directory: {outdir_path}")
+                try:
+                    outdir_path.mkdir(parents=True, exist_ok=True)
+                except OSError as e:
+                    logger.error(f"Failed to create output directory: {e}")
+                    raise click.ClickException(
+                        f"Failed to create output directory {outdir}: {e}"
+                    )
 
-        logger.info(
-            f"Exporting {len(binset.bins) if binset.bins else 0} bin(s) to FASTA..."
-        )
-        BinSetExporter(binset).export_fasta(
-            outdir=outdir_path,
-            compress=compress,
-            preserve_headers=preserve_headers,
-            group_fasta=group_fasta,
-            threads=threads,
-        )
+            logger.info(
+                f"Exporting {len(binset.bins) if binset.bins else 0} bin(s) to FASTA..."
+            )
+            BinSetExporter(binset, sequences=sequences).export_fasta(
+                outdir=outdir_path,
+                compress=compress,
+                preserve_headers=preserve_headers,
+                group_fasta=group_fasta,
+                threads=threads,
+            )
         logger.info("FASTA export completed successfully.")
 
     except click.ClickException:

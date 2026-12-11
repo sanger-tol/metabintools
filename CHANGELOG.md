@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - BINS files are now parsed incrementally with `ijson` rather than loaded into memory as a single JSON document, which substantially reduces peak memory use when reading large files.
 - The `summarise bins` command's `--include-statistics` and `--include-taxonomy` options can now be turned off with `--no-include-statistics` (`-S`) and `--no-include-taxonomy` (`-T`). Previously they were always enabled.
 - The `summarise bins`, `summarise contigs` and `summarise groups` commands no longer load contig sequences, so they use much less memory.
+- `export fasta` no longer holds every contig sequence in memory. Sequences are written to a temporary file (in `$TMPDIR`) while the BINS file is read, which needs free disk space of roughly the total uncompressed sequence size. Threaded export is unchanged.
 
 ## [[0.5.0](https://github.com/sanger-tol/metabintools/releases/tag/0.5.0)] - [2026-11-19]
 

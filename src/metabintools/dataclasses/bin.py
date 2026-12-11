@@ -9,6 +9,7 @@ from metabintools.binstatistics import CalculateBinStatistics
 from metabintools.dataclasses.bin_statistics import BinStatistics
 from metabintools.dataclasses.bin_taxonomy import BinTaxonomy
 from metabintools.dataclasses.contig import Contig
+from metabintools.dataclasses.sequence_store import SequenceStore
 
 GZIP_COMPRESSLEVEL = 6
 
@@ -66,6 +67,7 @@ class Bin(BaseModel):
         output_dir: Path,
         preserve_headers: bool = False,
         compress: bool = True,
+        sequences: SequenceStore | None = None,
     ) -> None:
         """
         Writes the bin as a FASTA file.
@@ -75,6 +77,8 @@ class Bin(BaseModel):
             output_dir: Path to the directory to write FASTA files.
             preserve_headers: Whether to preserve the contig headers in the output.
             compress: Whether to compress the output file using gzip.
+            sequences: Store to read sequences from. If None, each contig's
+                `sequence` is used.
         """
         bin_contigs = {cid: contig_dict[cid] for cid in self.contigs}
 
@@ -84,10 +88,13 @@ class Bin(BaseModel):
         )
 
         with open_func(outfile, "wt") as f:
-            for contig in bin_contigs.values():
+            for contig_id, contig in bin_contigs.items():
                 logger.debug(f"Writing contig {contig.id}")
                 header = contig.header if preserve_headers else contig.id
-                f.write(f">{header}\n{contig.sequence}\n")
+                sequence = (
+                    contig.sequence if sequences is None else sequences.read(contig_id)
+                )
+                f.write(f">{header}\n{sequence}\n")
 
     def export_gff(
         self,

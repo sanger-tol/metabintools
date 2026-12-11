@@ -174,7 +174,7 @@ class BinSetExporter:
                 if bin.taxonomy is not None:
                     bin_dict.update(bin.taxonomy.model_dump(exclude_none=False))
                 else:
-                    logger.warning(f"Bin {bin.id} has no taxonomy.")
+                    logger.debug(f"Bin {bin.id} has no taxonomy.")
 
             out_list.append(bin_dict)
 

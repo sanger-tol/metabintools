@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from metabintools.dataclasses.bin import Bin
 from metabintools.dataclasses.contig import Contig
+from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.enums import CoverageTool, QualityTool
 from metabintools.import_data.annotation import ContigAnnotator
 from metabintools.import_data.binset import parse_fasta_bins
@@ -41,10 +42,13 @@ def _build_value(event: str, value: Any, events: Iterator[tuple[str, str, Any]])
 
 
 def _read_contigs(
-    events: Iterator[tuple[str, str, Any]], include_sequences: bool
+    events: Iterator[tuple[str, str, Any]],
+    include_sequences: bool,
+    sequence_store: SequenceStore | None,
 ) -> dict[str, Contig]:
     """Read the contigs map one contig at a time, so each sequence is validated and
-    then kept or dropped before the next contig is parsed."""
+    then kept, moved to the sequence store, or dropped before the next contig is
+    parsed."""
     contigs: dict[str, Contig] = {}
     for _, event, contig_id in events:
         if event == "end_map":
@@ -52,10 +56,13 @@ def _read_contigs(
         _, value_event, value = next(events)
         raw = _build_value(value_event, value, events)
         if isinstance(raw, dict):
-            if include_sequences and raw.get("sequence") is None:
+            sequence = raw.pop("sequence", None)
+            if sequence is None and (include_sequences or sequence_store is not None):
                 raise ValueError(f"Contig {contig_id} has no sequence.")
-            if not include_sequences:
-                raw.pop("sequence", None)
+            if sequence_store is not None:
+                sequence_store.add(contig_id, sequence)
+            elif include_sequences:
+                raw["sequence"] = sequence
         contigs[contig_id] = Contig.model_validate(raw)
     return contigs
 
@@ -92,7 +99,12 @@ class BinSet(BaseModel):
         return bins
 
     @classmethod
-    def read_binsfile(cls, file: IO, include_sequences: bool = True) -> "BinSet":
+    def read_binsfile(
+        cls,
+        file: IO,
+        include_sequences: bool = True,
+        sequence_store: SequenceStore | None = None,
+    ) -> "BinSet":
         """
         Read a BinSet from a binary stream, automatically detecting zstd compression.
 
@@ -103,15 +115,21 @@ class BinSet(BaseModel):
             file: Binary input stream (file-like object)
             include_sequences: Whether to keep contig sequences. When False, sequences
                 are discarded while parsing and `Contig.sequence` is None.
+            sequence_store: If given, each contig's sequence is written to this store
+                instead of being kept on the contig. Requires include_sequences=False.
 
         Returns:
             BinSet instance
 
         Raises:
-            ValueError: If include_sequences is True and a contig has no sequence
+            ValueError: If include_sequences is True and a contig has no sequence,
+                or if a sequence_store is given together with include_sequences
             ijson.JSONError: If the JSON is malformed
             zstd.ZstdError: If the zstd data is corrupt
         """
+        if sequence_store is not None and include_sequences:
+            raise ValueError("sequence_store requires include_sequences=False.")
+
         buffered = (
             file
             if isinstance(file, io.BufferedReader)
@@ -131,10 +149,14 @@ class BinSet(BaseModel):
                 break
             _, value_event, value = next(events)
             if key == "contigs" and value_event == "start_map":
-                fields["contigs"] = _read_contigs(events, include_sequences)
+                fields["contigs"] = _read_contigs(
+                    events, include_sequences, sequence_store
+                )
             else:
                 fields[key] = _build_value(value_event, value, events)
 
+        if sequence_store is not None:
+            sequence_store.seal()
         return cls(**fields)
 
     def _update_binset(self, bins: list[Bin] | None) -> "BinSet":

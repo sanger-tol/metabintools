@@ -8,6 +8,7 @@ import click
 import pytest
 
 from metabintools.dataclasses.binset import BinSet
+from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.export.binset_exporter import BinSetExporter
 
 TEST_DATA_DIR = Path(__file__).parent / "data"
@@ -125,3 +126,84 @@ class TestExportFastaGuard:
             outdir=tmp_path, compress=False
         )
         assert list(tmp_path.glob("*.fa"))
+
+
+class TestSequenceStore:
+    def test_store_sequences_match_full_read(self):
+        full = read_full(PLAIN_BINS)
+        with SequenceStore() as store, open(PLAIN_BINS, "rb") as f:
+            light = BinSet.read_binsfile(
+                f, include_sequences=False, sequence_store=store
+            )
+
+            assert light.contigs.keys() == full.contigs.keys()
+            assert light.bins == full.bins
+            for cid, contig in full.contigs.items():
+                assert light.contigs[cid].sequence is None
+                assert store.read(cid) == contig.sequence
+
+    def test_store_requires_include_sequences_false(self):
+        with (
+            SequenceStore() as store,
+            open(PLAIN_BINS, "rb") as f,
+            pytest.raises(ValueError, match="include_sequences"),
+        ):
+            BinSet.read_binsfile(f, sequence_store=store)
+
+    def test_store_missing_sequence_raises(self):
+        payload = json.dumps(
+            {
+                "contigs": {
+                    "c1": {"id": "c1", "header": "c1", "sequence_length": 4},
+                },
+                "bins": None,
+            }
+        ).encode()
+        with SequenceStore() as store, pytest.raises(ValueError, match="c1"):
+            BinSet.read_binsfile(
+                io.BytesIO(payload), include_sequences=False, sequence_store=store
+            )
+
+    def test_store_rejects_lowercase_sequence(self):
+        payload = json.dumps(
+            {
+                "contigs": {
+                    "c1": {
+                        "id": "c1",
+                        "header": "c1",
+                        "sequence": "acgt",
+                        "sequence_length": 4,
+                    },
+                },
+                "bins": None,
+            }
+        ).encode()
+        with SequenceStore() as store, pytest.raises(ValueError, match="c1"):
+            BinSet.read_binsfile(
+                io.BytesIO(payload), include_sequences=False, sequence_store=store
+            )
+
+    def test_fasta_export_via_store_matches_in_memory(self, tmp_path):
+        expected_dir = tmp_path / "expected"
+        actual_dir = tmp_path / "actual"
+        expected_dir.mkdir()
+        actual_dir.mkdir()
+
+        BinSetExporter(read_full(PLAIN_BINS)).export_fasta(
+            outdir=expected_dir, compress=False, threads=2
+        )
+        with SequenceStore() as store, open(PLAIN_BINS, "rb") as f:
+            light = BinSet.read_binsfile(
+                f, include_sequences=False, sequence_store=store
+            )
+            BinSetExporter(light, sequences=store).export_fasta(
+                outdir=actual_dir, compress=False, threads=2
+            )
+
+        expected = sorted(expected_dir.glob("*.fa"))
+        assert expected
+        assert sorted(p.name for p in actual_dir.glob("*.fa")) == [
+            p.name for p in expected
+        ]
+        for path in expected:
+            assert (actual_dir / path.name).read_text() == path.read_text()
