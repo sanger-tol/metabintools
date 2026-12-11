@@ -12,14 +12,16 @@ class RecordStore:
     length are held in memory. The file is unlinked on creation, so it is removed when
     the store is closed or the process exits.
 
-    Call `seal` once all records have been added, before reading. After that, `read`
-    may be called from several threads at once.
+    Records can be read while more are being added, because `read` flushes pending
+    writes first. Once `seal` has been called, `read` may be called from several
+    threads at once.
     """
 
     def __init__(self, directory: Path | None = None):
         self._file: IO[bytes] = tempfile.TemporaryFile(dir=directory or Path.cwd())
         self._index: dict[str, tuple[int, int]] = {}
         self._offset = 0
+        self._dirty = False
 
     def __enter__(self) -> Self:
         return self
@@ -32,15 +34,14 @@ class RecordStore:
         self._file.write(data)
         self._index[key] = (self._offset, len(data))
         self._offset += len(data)
+        self._dirty = True
 
     def seal(self) -> None:
-        self._file.flush()
-
-    def size(self, key: str) -> int:
-        """Return the length of the record for `key` in bytes."""
-        return self._index[key][1]
+        self._flush()
 
     def read(self, key: str) -> str:
+        if self._dirty:
+            self._flush()
         offset, length = self._index[key]
         data = os.pread(self._file.fileno(), length, offset)
         if len(data) != length:
@@ -51,3 +52,7 @@ class RecordStore:
 
     def close(self) -> None:
         self._file.close()
+
+    def _flush(self) -> None:
+        self._file.flush()
+        self._dirty = False

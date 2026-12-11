@@ -91,12 +91,18 @@ def _read_contigs(
                 raise ValueError(f"Contig {contig_id} has no sequence.")
             if sequence_store is not None:
                 sequence_store.add(contig_id, sequence)
-            elif include_sequences:
+            if sequence_store is not None or include_sequences:
                 raw["sequence"] = sequence
         contig = Contig.model_validate(raw)
+        # Validated with the sequence so gc is computed from it, then dropped.
+        update: dict[str, None] = {}
+        if sequence_store is not None:
+            update["sequence"] = None
         if annotation_store is not None:
             annotation_store.add_annotations(contig_id, contig.annotations)
-            contig = contig.model_copy(update={"annotations": None})
+            update["annotations"] = None
+        if update:
+            contig = contig.model_copy(update=update)
         contigs[contig_id] = contig
     return contigs
 
@@ -157,7 +163,7 @@ class BinSet(BaseModel):
                 are skipped while parsing and `Contig.annotations` is None, so `trnas`
                 and the rRNA flags are empty.
             annotation_store: If given, each contig's annotations are written to this
-                store as GFF text instead of being kept on the contig. Requires
+                store as JSON instead of being kept on the contig. Requires
                 include_annotations=True.
 
         Returns:

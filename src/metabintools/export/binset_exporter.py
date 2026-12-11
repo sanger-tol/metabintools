@@ -57,6 +57,7 @@ class BinSetExporter:
                 out.write(b",")
             out.write(_STR_ADAPTER.dump_json(contig_id))
             out.write(b":")
+            contig = self._with_stored_data(contig_id, contig)
             out.write(_CONTIG_ADAPTER.dump_json(contig))
         out.write(b'},"bins":')
 
@@ -70,6 +71,15 @@ class BinSetExporter:
                 out.write(_BIN_ADAPTER.dump_json(bin))
             out.write(b"]")
         out.write(b"}")
+
+    def _with_stored_data(self, contig_id: str, contig: Contig) -> Contig:
+        """Return the contig with its sequence and annotations read from the stores."""
+        update = {}
+        if self.sequences is not None:
+            update["sequence"] = self.sequences.read(contig_id)
+        if self.annotations is not None:
+            update["annotations"] = self.annotations.read_annotations(contig_id)
+        return contig.model_copy(update=update) if update else contig
 
     def export_fasta(
         self,

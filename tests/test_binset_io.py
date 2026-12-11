@@ -2,6 +2,7 @@
 
 import io
 import json
+from contextlib import ExitStack
 from pathlib import Path
 
 import click
@@ -13,6 +14,7 @@ from metabintools.dataclasses.binset import BinSet
 from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.enums import Frame, Strand
 from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.operations.merge import MergeInput, merge_binsets
 
 TEST_DATA_DIR = Path(__file__).parent / "data"
 PLAIN_BINS = TEST_DATA_DIR / "test_binset.bins"
@@ -274,7 +276,7 @@ class TestIncludeAnnotations:
 
 
 class TestAnnotationStore:
-    def test_store_gff_text_matches_annotations(self):
+    def test_store_annotations_round_trip(self):
         payload, _ = TestIncludeAnnotations._annotated_payload()
         full = BinSet.read_binsfile(io.BytesIO(payload))
         with AnnotationStore() as store:
@@ -284,10 +286,7 @@ class TestAnnotationStore:
             assert light.contigs.keys() == full.contigs.keys()
             for cid, contig in full.contigs.items():
                 assert light.contigs[cid].annotations is None
-                expected = "".join(
-                    a.to_gff_record() + "\n" for a in contig.annotations or []
-                )
-                assert store.read(cid) == expected
+                assert store.read_annotations(cid) == contig.annotations
 
     def test_gff_export_via_store_matches_in_memory(self, tmp_path):
         payload, _ = TestIncludeAnnotations._annotated_payload()
@@ -326,3 +325,96 @@ class TestAnnotationStore:
             BinSet.read_binsfile(
                 io.BytesIO(payload), include_annotations=False, annotation_store=store
             )
+
+
+class TestMergeWithStores:
+    """The store-backed merge must write the same bytes as the in-memory merge."""
+
+    @staticmethod
+    def _payload(binset: BinSet) -> bytes:
+        buffer = io.BytesIO()
+        BinSetExporter(binset).write_binsfile(buffer)
+        return buffer.getvalue()
+
+    @staticmethod
+    def _merge_in_memory(payloads: list[bytes]) -> bytes:
+        inputs = [MergeInput(BinSet.read_binsfile(io.BytesIO(p))) for p in payloads]
+        buffer = io.BytesIO()
+        BinSetExporter(merge_binsets(inputs)).write_binsfile(buffer)
+        return buffer.getvalue()
+
+    @staticmethod
+    def _merge_via_stores(payloads: list[bytes]) -> bytes:
+        with ExitStack() as stack:
+            inputs = []
+            for payload in payloads:
+                sequences = stack.enter_context(SequenceStore())
+                annotations = stack.enter_context(AnnotationStore())
+                binset = BinSet.read_binsfile(
+                    io.BytesIO(payload),
+                    include_sequences=False,
+                    sequence_store=sequences,
+                    annotation_store=annotations,
+                )
+                inputs.append(MergeInput(binset, sequences, annotations))
+
+            out_sequences = stack.enter_context(SequenceStore())
+            out_annotations = stack.enter_context(AnnotationStore())
+            merged = merge_binsets(
+                inputs,
+                out_sequences=out_sequences,
+                out_annotations=out_annotations,
+            )
+            buffer = io.BytesIO()
+            BinSetExporter(
+                merged, sequences=out_sequences, annotations=out_annotations
+            ).write_binsfile(buffer)
+            return buffer.getvalue()
+
+    def test_disjoint_bins_match_in_memory(self):
+        binset = read_full(PLAIN_BINS)
+        payloads = [
+            self._payload(binset.model_copy(update={"bins": [binset.bins[0]]})),
+            self._payload(binset.model_copy(update={"bins": [binset.bins[1]]})),
+        ]
+
+        expected = self._merge_in_memory(payloads)
+        assert self._merge_via_stores(payloads) == expected
+        assert len(BinSet.read_binsfile(io.BytesIO(expected)).bins) == 2
+
+    def test_annotations_match_in_memory(self):
+        plain = read_full(PLAIN_BINS)
+        annotated_payload, _ = TestIncludeAnnotations._annotated_payload()
+        annotated = BinSet.read_binsfile(io.BytesIO(annotated_payload))
+        payloads = [
+            self._payload(plain.model_copy(update={"bins": [plain.bins[0]]})),
+            self._payload(annotated.model_copy(update={"bins": [annotated.bins[1]]})),
+        ]
+
+        expected = self._merge_in_memory(payloads)
+        assert self._merge_via_stores(payloads) == expected
+        merged = BinSet.read_binsfile(io.BytesIO(expected))
+        assert any(c.annotations for c in merged.contigs.values())
+
+    def test_conflicting_sequence_raises(self):
+        binset = read_full(PLAIN_BINS)
+        cid = next(iter(binset.contigs))
+        contig = binset.contigs[cid]
+        changed = contig.model_copy(update={"sequence": "T" * contig.sequence_length})
+        other = binset.model_copy(
+            update={
+                "contigs": {**binset.contigs, cid: changed},
+                "bins": None,
+            }
+        )
+        payloads = [self._payload(binset), self._payload(other)]
+
+        with pytest.raises(click.ClickException, match=cid):
+            self._merge_via_stores(payloads)
+        with pytest.raises(click.ClickException, match=cid):
+            self._merge_in_memory(payloads)
+
+    def test_missing_output_store_raises(self):
+        binset = read_full(PLAIN_BINS)
+        with SequenceStore() as store, pytest.raises(ValueError, match="out_sequences"):
+            merge_binsets([MergeInput(binset, store)])

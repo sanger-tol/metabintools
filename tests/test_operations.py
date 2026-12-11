@@ -14,7 +14,7 @@ from metabintools.enums import Assembler, QualityTool, TaxonomyTool
 from metabintools.export.binset_exporter import BinSetExporter
 from metabintools.import_data.assembly import parse_assembly_fasta
 from metabintools.import_data.binset import parse_fasta_bins
-from metabintools.operations.merge import merge_binsets
+from metabintools.operations.merge import MergeInput, merge_binsets
 from metabintools.operations.rename import rename_bins
 from metabintools.query.query_parser import get_available_fields
 
@@ -62,6 +62,7 @@ def busco_quality_file():
 def taxonomy_file():
     """Path to GTDB-Tk taxonomy file."""
     return TEST_DATA_DIR / "gtdbtk.tsv"
+
 
 @pytest.fixture
 def coverage_file():
@@ -123,7 +124,7 @@ class TestMerging:
         ]
         binset2 = BinSet(contigs=assembly_contigs, bins=bins_group2)
 
-        merged = merge_binsets([binset1, binset2])
+        merged = merge_binsets([MergeInput(binset1), MergeInput(binset2)])
 
         assert merged.bins is not None
         assert len(merged.bins) == 4
@@ -152,7 +153,7 @@ class TestMerging:
         ]
         binset2 = BinSet(contigs=assembly_contigs, bins=bins2)
 
-        merged = merge_binsets([binset1, binset2])
+        merged = merge_binsets([MergeInput(binset1), MergeInput(binset2)])
 
         assert merged.bins is not None
         groups = {bin.group for bin in merged.bins}
@@ -188,7 +189,7 @@ class TestMerging:
         binset2 = BinSet(contigs=conflicting_contigs, bins=bins2)
 
         with pytest.raises(click.ClickException):
-            merge_binsets([binset1, binset2])
+            merge_binsets([MergeInput(binset1), MergeInput(binset2)])
 
     def test_merge_rejects_duplicate_bin_ids(self, assembly_contigs, bin_files):
         """Test that merge rejects duplicate bin IDs across binsets."""
@@ -204,7 +205,7 @@ class TestMerging:
         binset2 = BinSet(contigs=assembly_contigs, bins=bins2)
 
         with pytest.raises(click.ClickException):
-            merge_binsets([binset1, binset2])
+            merge_binsets([MergeInput(binset1), MergeInput(binset2)])
 
     def test_merge_multiple_binsets(self, assembly_contigs):
         """Test merging more than two BinSets."""
@@ -227,7 +228,7 @@ class TestMerging:
             ]
             binsets.append(BinSet(contigs=assembly_contigs, bins=group_bins))
 
-        merged = merge_binsets(binsets)
+        merged = merge_binsets([MergeInput(binset) for binset in binsets])
 
         assert merged.bins is not None
         assert len(merged.bins) == 6  # 2 bins * 3 binsets
@@ -560,7 +561,7 @@ class TestRoundtrip:
         ]
         binset2 = BinSet(contigs=assembly_contigs, bins=bins2)
 
-        merged = merge_binsets([binset1, binset2])
+        merged = merge_binsets([MergeInput(binset1), MergeInput(binset2)])
 
         # Serialize
         outfile = tmp_path / "merged.bins"

@@ -6,6 +6,7 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 from metabintools.binstatistics import CalculateBinStatistics
+from metabintools.dataclasses.annotation import Annotation
 from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.bin_statistics import BinStatistics
 from metabintools.dataclasses.bin_taxonomy import BinTaxonomy
@@ -112,12 +113,13 @@ class Bin(BaseModel):
             annotations: Store to read annotations from. If None, each contig's
                 `annotations` is used.
         """
-        if annotations is None:
-            has_annotations = any(contig_dict[cid].annotations for cid in self.contigs)
-        else:
-            has_annotations = any(annotations.size(cid) for cid in self.contigs)
 
-        if not has_annotations:
+        def contig_annotations(cid: str) -> list[Annotation]:
+            if annotations is None:
+                return contig_dict[cid].annotations or []
+            return annotations.read_annotations(cid) or []
+
+        if not any(contig_annotations(cid) for cid in self.contigs):
             logger.warning(f"No annotations found for bin {self.id}, skipping.")
             return
 
@@ -126,11 +128,7 @@ class Bin(BaseModel):
         with open(outfile, "wt") as f:
             f.write("##gff-version 3\n")
             for cid in self.contigs:
-                if annotations is None:
-                    contig_annotations = contig_dict[cid].annotations or []
-                    f.writelines(
-                        annotation.to_gff_record() + "\n"
-                        for annotation in contig_annotations
-                    )
-                else:
-                    f.write(annotations.read(cid))
+                f.writelines(
+                    annotation.to_gff_record() + "\n"
+                    for annotation in contig_annotations(cid)
+                )
