@@ -66,7 +66,10 @@ def fasta(
         with SequenceStore() as sequences:
             logger.info(f"Reading BINS file from {binsfile.name}...")
             binset = BinSet.read_binsfile(
-                binsfile, include_sequences=False, sequence_store=sequences
+                binsfile,
+                include_sequences=False,
+                include_annotations=False,
+                sequence_store=sequences,
             )
 
             outdir_path = Path(outdir)

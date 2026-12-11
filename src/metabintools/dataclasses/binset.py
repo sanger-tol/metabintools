@@ -23,15 +23,41 @@ from metabintools.query.query_parser import parse_filter_query
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 
 
-def _build_value(event: str, value: Any, events: Iterator[tuple[str, str, Any]]) -> Any:
-    """Build a Python object from an ijson event, consuming events up to its end."""
+def _skip_value(event: str, events: Iterator[tuple[str, str, Any]]) -> None:
+    """Consume the events of a value without building it."""
+    if event not in ("start_map", "start_array"):
+        return
+    depth = 1
+    for _, item_event, _ in events:
+        if item_event in ("start_map", "start_array"):
+            depth += 1
+        elif item_event in ("end_map", "end_array"):
+            depth -= 1
+            if depth == 0:
+                return
+
+
+def _build_value(
+    event: str,
+    value: Any,
+    events: Iterator[tuple[str, str, Any]],
+    skip_keys: frozenset[str] = frozenset(),
+) -> Any:
+    """Build a Python object from an ijson event, consuming events up to its end.
+
+    skip_keys only applies to the top-level map. Those values are consumed without
+    being built.
+    """
     if event == "start_map":
         obj: dict[str, Any] = {}
         for _, map_event, key in events:
             if map_event == "end_map":
                 return obj
             _, value_event, item = next(events)
-            obj[key] = _build_value(value_event, item, events)
+            if key in skip_keys:
+                _skip_value(value_event, events)
+            else:
+                obj[key] = _build_value(value_event, item, events)
     if event == "start_array":
         arr: list[Any] = []
         for _, array_event, item in events:
@@ -45,16 +71,18 @@ def _read_contigs(
     events: Iterator[tuple[str, str, Any]],
     include_sequences: bool,
     sequence_store: SequenceStore | None,
+    include_annotations: bool,
 ) -> dict[str, Contig]:
     """Read the contigs map one contig at a time, so each sequence is validated and
     then kept, moved to the sequence store, or dropped before the next contig is
     parsed."""
+    skip_keys = frozenset() if include_annotations else frozenset({"annotations"})
     contigs: dict[str, Contig] = {}
     for _, event, contig_id in events:
         if event == "end_map":
             return contigs
         _, value_event, value = next(events)
-        raw = _build_value(value_event, value, events)
+        raw = _build_value(value_event, value, events, skip_keys)
         if isinstance(raw, dict):
             sequence = raw.pop("sequence", None)
             if sequence is None and (include_sequences or sequence_store is not None):
@@ -104,6 +132,7 @@ class BinSet(BaseModel):
         file: IO,
         include_sequences: bool = True,
         sequence_store: SequenceStore | None = None,
+        include_annotations: bool = True,
     ) -> "BinSet":
         """
         Read a BinSet from a binary stream, automatically detecting zstd compression.
@@ -117,6 +146,9 @@ class BinSet(BaseModel):
                 are discarded while parsing and `Contig.sequence` is None.
             sequence_store: If given, each contig's sequence is written to this store
                 instead of being kept on the contig. Requires include_sequences=False.
+            include_annotations: Whether to keep contig annotations. When False, they
+                are skipped while parsing and `Contig.annotations` is None, so `trnas`
+                and the rRNA flags are empty.
 
         Returns:
             BinSet instance
@@ -150,7 +182,7 @@ class BinSet(BaseModel):
             _, value_event, value = next(events)
             if key == "contigs" and value_event == "start_map":
                 fields["contigs"] = _read_contigs(
-                    events, include_sequences, sequence_store
+                    events, include_sequences, sequence_store, include_annotations
                 )
             else:
                 fields[key] = _build_value(value_event, value, events)

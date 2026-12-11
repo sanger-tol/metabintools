@@ -20,7 +20,7 @@ class SequenceStore:
     """
 
     def __init__(self, directory: Path | None = None):
-        self._file: IO[bytes] = tempfile.TemporaryFile(dir=directory)
+        self._file: IO[bytes] = tempfile.TemporaryFile(dir=directory or Path.cwd())
         self._index: dict[str, tuple[int, int]] = {}
         self._offset = 0
 

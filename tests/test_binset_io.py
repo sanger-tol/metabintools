@@ -7,8 +7,10 @@ from pathlib import Path
 import click
 import pytest
 
+from metabintools.dataclasses.annotation import Annotation
 from metabintools.dataclasses.binset import BinSet
 from metabintools.dataclasses.sequence_store import SequenceStore
+from metabintools.enums import Frame, Strand
 from metabintools.export.binset_exporter import BinSetExporter
 
 TEST_DATA_DIR = Path(__file__).parent / "data"
@@ -194,7 +196,10 @@ class TestSequenceStore:
         )
         with SequenceStore() as store, open(PLAIN_BINS, "rb") as f:
             light = BinSet.read_binsfile(
-                f, include_sequences=False, sequence_store=store
+                f,
+                include_sequences=False,
+                include_annotations=False,
+                sequence_store=store,
             )
             BinSetExporter(light, sequences=store).export_fasta(
                 outdir=actual_dir, compress=False, threads=2
@@ -207,3 +212,61 @@ class TestSequenceStore:
         ]
         for path in expected:
             assert (actual_dir / path.name).read_text() == path.read_text()
+
+
+class TestIncludeAnnotations:
+    @staticmethod
+    def _annotated_payload() -> tuple[bytes, str]:
+        binset = read_full(PLAIN_BINS)
+        first = next(iter(binset.contigs))
+        annotations = [
+            Annotation(
+                seqname=first,
+                source="test",
+                feature="tRNA",
+                start=1,
+                end=10,
+                score=None,
+                strand=Strand.FORWARD,
+                frame=Frame.UNSPECIFIED,
+                attributes={"isotype": "Ala", "note": ["a", {"b": [1, 2]}]},
+            ),
+            Annotation(
+                seqname=first,
+                source="test",
+                feature="rRNA",
+                start=20,
+                end=30,
+                score=1.5,
+                strand=Strand.REVERSE,
+                frame=Frame.ZERO,
+                attributes={"product": "16S"},
+            ),
+        ]
+        contig = binset.contigs[first].model_copy(update={"annotations": annotations})
+        annotated = binset.model_copy(
+            update={"contigs": {**binset.contigs, first: contig}}
+        )
+        buffer = io.BytesIO()
+        BinSetExporter(annotated).write_binsfile(buffer)
+        return buffer.getvalue(), first
+
+    def test_annotations_kept_by_default(self):
+        payload, first = self._annotated_payload()
+        binset = BinSet.read_binsfile(io.BytesIO(payload))
+        assert [a.attributes for a in binset.contigs[first].annotations] == [
+            {"isotype": "Ala", "note": ["a", {"b": [1, 2]}]},
+            {"product": "16S"},
+        ]
+
+    def test_annotations_skipped_when_not_requested(self):
+        payload, first = self._annotated_payload()
+        full = BinSet.read_binsfile(io.BytesIO(payload))
+        light = BinSet.read_binsfile(io.BytesIO(payload), include_annotations=False)
+
+        assert light.bins == full.bins
+        assert light.contigs.keys() == full.contigs.keys()
+        for cid, contig in full.contigs.items():
+            assert light.contigs[cid] == contig.model_copy(update={"annotations": None})
+        assert light.contigs[first].trnas == []
+        assert light.contigs[first].has_16s is False

@@ -10,6 +10,7 @@ from pydantic import TypeAdapter
 
 from metabintools.dataclasses.bin import Bin
 from metabintools.dataclasses.contig import Contig
+from metabintools.dataclasses.sequence_store import SequenceStore
 
 _STR_ADAPTER = TypeAdapter(str)
 _CONTIG_ADAPTER = TypeAdapter(Contig)
@@ -17,8 +18,9 @@ _BIN_ADAPTER = TypeAdapter(Bin)
 
 
 class BinSetExporter:
-    def __init__(self, binset):
+    def __init__(self, binset, sequences: SequenceStore | None = None):
         self.binset = binset
+        self.sequences = sequences
 
     def write_binsfile(self, file: IO, compress: bool = False, level: int = 3):
         """
@@ -87,7 +89,9 @@ class BinSetExporter:
             logger.error("No bins to export.")
             raise click.ClickException("No bins to export.")
 
-        if any(contig.sequence is None for contig in self.binset.contigs.values()):
+        if self.sequences is None and any(
+            contig.sequence is None for contig in self.binset.contigs.values()
+        ):
             raise click.ClickException(
                 "Cannot export FASTA: sequences were not loaded."
             )
@@ -100,7 +104,11 @@ class BinSetExporter:
                 export_path.mkdir(parents=True, exist_ok=True)
 
             bin.export_fasta(
-                self.binset.contigs, export_path, preserve_headers, compress
+                self.binset.contigs,
+                export_path,
+                preserve_headers,
+                compress,
+                sequences=self.sequences,
             )
 
         with ThreadPoolExecutor(max_workers=threads) as executor:

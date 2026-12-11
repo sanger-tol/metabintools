@@ -44,7 +44,9 @@ def summarise_bins(
     """Write a summary of the bins in the BINS file to the output."""
     try:
         logger.info("Reading BINS file(s)...")
-        binset = BinSet.read_binsfile(binsfile, include_sequences=False)
+        binset = BinSet.read_binsfile(
+            binsfile, include_sequences=False, include_annotations=False
+        )
 
         output_path = Path(output)
         logger.info(f"Writing bin summary to {output_path}")
