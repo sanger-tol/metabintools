@@ -1,9 +1,12 @@
+from contextlib import ExitStack
 from typing import IO
 
 import click
 from loguru import logger
 
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
+from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.export.binset_exporter import BinSetExporter
 
 
@@ -37,14 +40,24 @@ def trim(
 ):
     """Trim a BINS file by removing unreferenced contigs."""
     try:
-        logger.info(f"Reading BINS file from {binsfile.name}...")
-        binset = BinSet.read_binsfile(binsfile)
+        with ExitStack() as stack:
+            logger.info(f"Reading BINS file from {binsfile.name}...")
+            sequences = stack.enter_context(SequenceStore())
+            annotations = stack.enter_context(AnnotationStore())
+            binset = BinSet.read_binsfile(
+                binsfile,
+                include_sequences=False,
+                sequence_store=sequences,
+                annotation_store=annotations,
+            )
 
-        logger.info("Trimming unreferenced contigs...")
-        trimmed_binset = binset.remove_unreferenced_contigs()
+            logger.info("Trimming unreferenced contigs...")
+            trimmed_binset = binset.remove_unreferenced_contigs()
 
-        logger.info("Writing trimmed BINS file...")
-        BinSetExporter(trimmed_binset).write_binsfile(output, compress=compress)
+            logger.info("Writing trimmed BINS file...")
+            BinSetExporter(
+                trimmed_binset, sequences=sequences, annotations=annotations
+            ).write_binsfile(output, compress=compress)
         logger.info("Trim operation completed successfully.")
 
     except OSError as e:

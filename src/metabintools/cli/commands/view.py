@@ -1,9 +1,12 @@
+from contextlib import ExitStack
 from typing import IO
 
 import click
 from loguru import logger
 
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
+from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.export.binset_exporter import BinSetExporter
 from metabintools.query.query_parser import get_available_fields
 
@@ -75,33 +78,40 @@ def view_bins(
                 "BINSFILE argument is required (unless using --list-fields)"
             )
 
-        logger.info("Reading BINS file...")
-        binset = BinSet.read_binsfile(binsfile)
+        with ExitStack() as stack:
+            logger.info("Reading BINS file...")
+            sequences = stack.enter_context(SequenceStore())
+            annotations = stack.enter_context(AnnotationStore())
+            binset = BinSet.read_binsfile(
+                binsfile,
+                include_sequences=False,
+                sequence_store=sequences,
+                annotation_store=annotations,
+            )
 
-        if query is None or query.strip() == "":
-            logger.info("No filter query provided, writing full BINS file.")
-            BinSetExporter(binset).write_binsfile(output, compress=compress)
-            return
+            filtered_binset = binset
+            if query is None or query.strip() == "":
+                logger.info("No filter query provided, writing full BINS file.")
+            elif binset.bins is None:
+                logger.warning("No bins found in input file.")
+            else:
+                logger.info(f"Filtering {len(binset.bins)} bins with query: {query}")
 
-        if binset.bins is None:
-            logger.warning("No bins found in input file.")
-            BinSetExporter(binset).write_binsfile(output, compress=compress)
-            return
+                try:
+                    filtered_binset = binset.filter_bins(query)
+                except ValueError as e:
+                    raise click.ClickException(f"Invalid filter query: {e}")
 
-        logger.info(f"Filtering {len(binset.bins)} bins with query: {query}")
+                logger.info(
+                    "Filter complete: "
+                    f"{len(filtered_binset.bins) if filtered_binset.bins else 0} "
+                    f"of {len(binset.bins)} bins matched."
+                )
 
-        try:
-            filtered_binset = binset.filter_bins(query)
-        except ValueError as e:
-            raise click.ClickException(f"Invalid filter query: {e}")
-
-        logger.info(
-            f"Filter complete: {len(filtered_binset.bins) if filtered_binset.bins else 0} "
-            f"of {len(binset.bins)} bins matched."
-        )
-
-        logger.info("Writing filtered BINS file...")
-        BinSetExporter(filtered_binset).write_binsfile(output, compress=compress)
+            logger.info("Writing filtered BINS file...")
+            BinSetExporter(
+                filtered_binset, sequences=sequences, annotations=annotations
+            ).write_binsfile(output, compress=compress)
         logger.info("Filter operation completed successfully.")
 
     except click.ClickException:

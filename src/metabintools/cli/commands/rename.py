@@ -1,14 +1,17 @@
+from contextlib import ExitStack
 from typing import IO
 
 import click
 from loguru import logger
 
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
+from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.export.binset_exporter import BinSetExporter
 from metabintools.query.query_parser import get_available_fields
 
 
-@click.command("trim")
+@click.command("rename")
 @click.option(
     "--compress",
     "-z",
@@ -59,14 +62,24 @@ def rename_bins(
                 click.echo(f"  {field:20} - {description}")
             return
 
-        logger.info(f"Reading BINSfile from {binsfile.name}...")
-        binset = BinSet.read_binsfile(binsfile)
+        with ExitStack() as stack:
+            logger.info(f"Reading BINSfile from {binsfile.name}...")
+            sequences = stack.enter_context(SequenceStore())
+            annotations = stack.enter_context(AnnotationStore())
+            binset = BinSet.read_binsfile(
+                binsfile,
+                include_sequences=False,
+                sequence_store=sequences,
+                annotation_store=annotations,
+            )
 
-        logger.info(f"Renaming bins with template: {bin_name}")
-        trimmed_binset = binset.rename_bins(bin_name)
+            logger.info(f"Renaming bins with template: {bin_name}")
+            renamed_binset = binset.rename_bins(bin_name)
 
-        logger.info("Writing renamed BINS file...")
-        BinSetExporter(trimmed_binset).write_binsfile(output, compress=compress)
+            logger.info("Writing renamed BINS file...")
+            BinSetExporter(
+                renamed_binset, sequences=sequences, annotations=annotations
+            ).write_binsfile(output, compress=compress)
         logger.info("Rename operation completed successfully.")
 
     except OSError as e:
