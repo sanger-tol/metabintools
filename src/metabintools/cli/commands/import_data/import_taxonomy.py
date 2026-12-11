@@ -1,10 +1,13 @@
+from contextlib import ExitStack
 from pathlib import Path
 from typing import IO
 
 import click
 from loguru import logger
 
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
+from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.enums import TaxonomyTool
 from metabintools.export.binset_exporter import BinSetExporter
 
@@ -51,18 +54,28 @@ def import_taxonomy(
     A manual TSV must have the fields File and Classification (a lineage string of format k__.*;p__.*...).
     """
     try:
-        logger.info("Reading BINS file...")
-        binset = BinSet.read_binsfile(binsfile)
+        with ExitStack() as stack:
+            logger.info("Reading BINS file...")
+            sequences = stack.enter_context(SequenceStore())
+            annotations = stack.enter_context(AnnotationStore())
+            binset = BinSet.read_binsfile(
+                binsfile,
+                include_sequences=False,
+                sequence_store=sequences,
+                annotation_store=annotations,
+            )
 
-        if binset.bins is None:
-            logger.error("No bins found in the BINS file.")
-            raise click.ClickException("No bins found in the BINS file.")
+            if binset.bins is None:
+                logger.error("No bins found in the BINS file.")
+                raise click.ClickException("No bins found in the BINS file.")
 
-        logger.info(f"Adding taxonomy from {Path(taxonomy).name}...")
-        out_binset = binset.add_bin_taxonomy(Path(taxonomy), tool)
+            logger.info(f"Adding taxonomy from {Path(taxonomy).name}...")
+            out_binset = binset.add_bin_taxonomy(Path(taxonomy), tool)
 
-        logger.info("Writing BINS file...")
-        BinSetExporter(out_binset).write_binsfile(output, compress=compress)
+            logger.info("Writing BINS file...")
+            BinSetExporter(
+                out_binset, sequences=sequences, annotations=annotations
+            ).write_binsfile(output, compress=compress)
         logger.info("Taxonomy import completed successfully.")
 
     except click.ClickException:

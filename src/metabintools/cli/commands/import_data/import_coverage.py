@@ -1,10 +1,13 @@
+from contextlib import ExitStack
 from pathlib import Path
 from typing import IO
 
 import click
 from loguru import logger
 
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
+from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.enums import CoverageTool
 from metabintools.export.binset_exporter import BinSetExporter
 
@@ -57,17 +60,27 @@ def import_coverage(
     The coverage file must come from Metabat2's jgi_summarize_bam_depths script.
     """
     try:
-        logger.info("Reading BINS file...")
-        binset = BinSet.read_binsfile(binsfile)
+        with ExitStack() as stack:
+            logger.info("Reading BINS file...")
+            sequences = stack.enter_context(SequenceStore())
+            annotations = stack.enter_context(AnnotationStore())
+            binset = BinSet.read_binsfile(
+                binsfile,
+                include_sequences=False,
+                sequence_store=sequences,
+                annotation_store=annotations,
+            )
 
-        logger.info(f"Adding coverage data from {Path(coverage).name}...")
-        out_binset = binset.add_contig_coverage(Path(coverage), tool, column_regex)
+            logger.info(f"Adding coverage data from {Path(coverage).name}...")
+            out_binset = binset.add_contig_coverage(Path(coverage), tool, column_regex)
 
-        logger.info("Updating statistics...")
-        out_binset = out_binset.update_statistics()
+            logger.info("Updating statistics...")
+            out_binset = out_binset.update_statistics(annotations=annotations)
 
-        logger.info("Writing BINS file...")
-        BinSetExporter(out_binset).write_binsfile(output, compress=compress)
+            logger.info("Writing BINS file...")
+            BinSetExporter(
+                out_binset, sequences=sequences, annotations=annotations
+            ).write_binsfile(output, compress=compress)
         logger.info("Coverage import completed successfully.")
 
     except click.ClickException:

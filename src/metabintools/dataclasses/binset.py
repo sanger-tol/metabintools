@@ -288,24 +288,48 @@ class BinSet(BaseModel):
 
         return self.model_copy(update={"contigs": sorted_contigs, "bins": sorted_bins})
 
-    def add_contig_annotations(self, gff: Path, overwrite: bool = False) -> "BinSet":
+    def add_contig_annotations(
+        self,
+        gff: Path,
+        overwrite: bool = False,
+        annotations: AnnotationStore | None = None,
+        target: AnnotationStore | None = None,
+    ) -> "BinSet":
         """Annotate the contigs in the BinSet with the given GFF file.
 
         Args:
             gff: Path to the GFF file
             overwrite: Whether to overwrite existing annotations
+            annotations: Store to read existing annotations from. If None, each
+                contig's `annotations` is used. Only used with target.
+            target: If given, the annotations are written to this store, one contig at
+                a time, instead of being kept on the contigs.
 
         Returns:
             BinSet: A new BinSet with annotated contigs sorted by length
         """
-        new_contigs = ContigAnnotator().annotate_contigs(self.contigs, gff, overwrite)
-        return self._update_contigs(new_contigs)
+        if target is None:
+            new_contigs = ContigAnnotator().annotate_contigs(
+                self.contigs, gff, overwrite
+            )
+            return self._update_contigs(new_contigs)
+
+        existing = (
+            annotations.read_annotations
+            if annotations is not None
+            else lambda contig_id: self.contigs[contig_id].annotations
+        )
+        ContigAnnotator().annotate_store(
+            self.contigs.keys(), gff, overwrite, existing, target
+        )
+        return self._update_contigs(self.contigs)
 
     def add_bins_from_fasta(
         self,
         fasta: list[Path],
         group: str,
         binsplit_separator: str | None,
+        annotations: AnnotationStore | None = None,
     ) -> "BinSet":
         """Add bins from a FASTA file to the BinSet.
 
@@ -314,12 +338,16 @@ class BinSet(BaseModel):
             group: Group name for the bins
             rename_prefix: Prefix to use for renaming contigs
             binsplit_separator: Separator to use for splitting contigs
+            annotations: Store to read contig annotations from for the statistics. If
+                None, each contig's `annotations` is used.
 
         Returns:
             A new BinSet with the bins added and sorted by length
         """
         out_bins = [] if self.bins is None else self.bins
-        new_bins = parse_fasta_bins(fasta, group, self.contigs, binsplit_separator)
+        new_bins = parse_fasta_bins(
+            fasta, group, self.contigs, binsplit_separator, annotations=annotations
+        )
         return self._update_binset(out_bins + new_bins)
 
     def add_contig_coverage(
@@ -422,8 +450,12 @@ class BinSet(BaseModel):
         }
         return self._update_contigs(output_contigs)
 
-    def update_statistics(self) -> "BinSet":
+    def update_statistics(self, annotations: AnnotationStore | None = None) -> "BinSet":
         """Update the statistics for each bin in the BinSet.
+
+        Args:
+            annotations: Store to read contig annotations from for the statistics. If
+                None, each contig's `annotations` is used.
 
         Returns:
             A new BinSet instance with updated bin statistics and sorted by length.
@@ -431,5 +463,8 @@ class BinSet(BaseModel):
         if self.bins is None:
             return self.model_copy()
 
-        updated_bins = [bin.update_statistics(self.contigs) for bin in self.bins]
+        updated_bins = [
+            bin.update_statistics(self.contigs, annotations=annotations)
+            for bin in self.bins
+        ]
         return self._update_binset(updated_bins)

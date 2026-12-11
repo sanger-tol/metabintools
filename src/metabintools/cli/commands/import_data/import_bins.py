@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 from pathlib import Path
 from typing import IO
 
@@ -5,7 +6,9 @@ import click
 from loguru import logger
 
 from metabintools.bin_utils import find_binsfiles
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
+from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.export.binset_exporter import BinSetExporter
 
 
@@ -54,37 +57,52 @@ def import_binset(
 ):
     """Add a set of bins to a BINS file."""
     try:
-        logger.info("Reading BINS file...")
-        binset = BinSet.read_binsfile(binsfile)
-
-        logger.info(f"Locating bin files from {len(fasta)} input(s)...")
-        bin_directories_files = [
-            find_binsfiles(Path(dir)) for dir in fasta if Path(dir).is_dir()
-        ]
-        bins_direct_files = [Path(file) for file in fasta if Path(file).is_file()]
-        bin_files = [
-            item for sublist in bin_directories_files for item in sublist
-        ] + bins_direct_files
-
-        if not bin_files:
-            logger.error("No bin FASTA files found in the provided paths")
-            raise click.ClickException("No bin FASTA files found in the provided paths")
-
-        logger.info(f"Found {len(bin_files)} bin file(s) to import")
-
-        logger.info(f"Adding {len(bin_files)} bin(s) to binset with group '{group}'...")
-        try:
-            out_binset = binset.add_bins_from_fasta(
-                bin_files,
-                group=group,
-                binsplit_separator=binsplit_separator,
+        with ExitStack() as stack:
+            logger.info("Reading BINS file...")
+            sequences = stack.enter_context(SequenceStore())
+            annotations = stack.enter_context(AnnotationStore())
+            binset = BinSet.read_binsfile(
+                binsfile,
+                include_sequences=False,
+                sequence_store=sequences,
+                annotation_store=annotations,
             )
-        except RuntimeError as e:
-            logger.error(f"Failed to add bins: {e}")
-            raise click.ClickException(f"Failed to add bins: {e}")
 
-        logger.info("Writing BINS file...")
-        BinSetExporter(out_binset).write_binsfile(output, compress=compress)
+            logger.info(f"Locating bin files from {len(fasta)} input(s)...")
+            bin_directories_files = [
+                find_binsfiles(Path(dir)) for dir in fasta if Path(dir).is_dir()
+            ]
+            bins_direct_files = [Path(file) for file in fasta if Path(file).is_file()]
+            bin_files = [
+                item for sublist in bin_directories_files for item in sublist
+            ] + bins_direct_files
+
+            if not bin_files:
+                logger.error("No bin FASTA files found in the provided paths")
+                raise click.ClickException(
+                    "No bin FASTA files found in the provided paths"
+                )
+
+            logger.info(f"Found {len(bin_files)} bin file(s) to import")
+
+            logger.info(
+                f"Adding {len(bin_files)} bin(s) to binset with group '{group}'..."
+            )
+            try:
+                out_binset = binset.add_bins_from_fasta(
+                    bin_files,
+                    group=group,
+                    binsplit_separator=binsplit_separator,
+                    annotations=annotations,
+                )
+            except RuntimeError as e:
+                logger.error(f"Failed to add bins: {e}")
+                raise click.ClickException(f"Failed to add bins: {e}")
+
+            logger.info("Writing BINS file...")
+            BinSetExporter(
+                out_binset, sequences=sequences, annotations=annotations
+            ).write_binsfile(output, compress=compress)
         logger.info("Binset import completed successfully.")
 
     except click.ClickException:

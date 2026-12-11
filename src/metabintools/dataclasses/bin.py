@@ -31,17 +31,27 @@ class Bin(BaseModel):
     def update_statistics(
         self,
         contig_dict: dict[str, Contig],
+        annotations: AnnotationStore | None = None,
     ) -> "Bin":
         """
         Updates all bin statistics.
 
         Args:
             contig_dict: Dictionary mapping contig IDs to `Contig` instances.
+            annotations: Store to read annotations from. The tRNA and rRNA statistics
+                depend on them. If None, each contig's `annotations` is used.
 
         Returns:
             The updated `Bin` instance with populated statistics.
         """
         bin_contigs = {cid: contig_dict[cid] for cid in self.contigs}
+        if annotations is not None:
+            bin_contigs = {
+                cid: contig.model_copy(
+                    update={"annotations": annotations.read_annotations(cid)}
+                )
+                for cid, contig in bin_contigs.items()
+            }
 
         statistics = (
             self.statistics.model_copy() if self.statistics else BinStatistics()

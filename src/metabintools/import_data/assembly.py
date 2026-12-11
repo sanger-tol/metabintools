@@ -5,11 +5,14 @@ import pyfastx
 from loguru import logger
 
 from metabintools.dataclasses.contig import Contig
+from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.enums import Assembler
 
 
 def parse_assembly_fasta(
-    assembly: Path, assembler: Assembler | None
+    assembly: Path,
+    assembler: Assembler | None,
+    sequences: SequenceStore | None = None,
 ) -> dict[str, Contig]:
     """
     Parse an assembly FASTA file into a list of Contig objects.
@@ -17,6 +20,8 @@ def parse_assembly_fasta(
     Args:
         assembly: The path to the assembly FASTA file.
         assembler: The assembler used to generate the assembly.
+        sequences: If given, each sequence is written to this store and the returned
+            contigs have `sequence` set to None.
 
     Returns:
         A dict of Contig objects sorted by sequence length (longest first).
@@ -51,6 +56,9 @@ def parse_assembly_fasta(
             sequence_length=len(sequence),
             topology=topology,
         )
+        if sequences is not None:
+            sequences.add(id, sequence)
+            contig = contig.model_copy(update={"sequence": None})
         contigs[id] = contig
 
     sorted_contigs = dict(

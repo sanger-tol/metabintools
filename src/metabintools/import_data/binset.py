@@ -4,6 +4,7 @@ import pyfastx
 from loguru import logger
 
 from metabintools.bin_utils import get_basename
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.bin import Bin
 from metabintools.dataclasses.contig import Contig
 
@@ -13,6 +14,7 @@ def parse_fasta_bins(
     group: str,
     asm_contigs: dict[str, Contig],
     binsplit_separator: str | None = None,
+    annotations: AnnotationStore | None = None,
 ) -> list[Bin]:
     """
     Parse a list of bin files into a list of Bin objects.
@@ -21,6 +23,8 @@ def parse_fasta_bins(
         bins: A list of paths to the bin files.
         group: The group to assign to the bins.
         binsplit_separator: If binsplitting was used to generate the contigs, the separator to use to split the contig id and sample id.
+        annotations: Store to read contig annotations from for the statistics. If
+            None, each contig's annotations are used.
 
     Returns:
         A list of Bin objects.
@@ -44,7 +48,7 @@ def parse_fasta_bins(
             contigs=contigs,
             statistics=None,
         )
-        bin_obj = bin_obj.update_statistics(asm_contigs)
+        bin_obj = bin_obj.update_statistics(asm_contigs, annotations=annotations)
         output_bins.append(bin_obj)
 
     logger.info(f"Parsed {len(output_bins)} bins.")
