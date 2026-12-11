@@ -8,7 +8,7 @@ _SEQUENCE_PATTERN = re.compile(r"[ACGTN]+")
 class SequenceStore(RecordStore):
     """Contig sequences kept in a temporary file. Each sequence is validated on add."""
 
-    def add(self, contig_id: str, sequence: str) -> None:
-        if not isinstance(sequence, str) or not _SEQUENCE_PATTERN.fullmatch(sequence):
-            raise ValueError(f"Contig {contig_id} has an invalid sequence.")
-        super().add(contig_id, sequence)
+    def add(self, key: str, text: str) -> None:
+        if not isinstance(text, str) or not _SEQUENCE_PATTERN.fullmatch(text):
+            raise ValueError(f"Contig {key} has an invalid sequence.")
+        super().add(key, text)
