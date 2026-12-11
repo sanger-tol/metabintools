@@ -8,6 +8,7 @@ import click
 import pytest
 
 from metabintools.dataclasses.annotation import Annotation
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
 from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.enums import Frame, Strand
@@ -270,3 +271,58 @@ class TestIncludeAnnotations:
             assert light.contigs[cid] == contig.model_copy(update={"annotations": None})
         assert light.contigs[first].trnas == []
         assert light.contigs[first].has_16s is False
+
+
+class TestAnnotationStore:
+    def test_store_gff_text_matches_annotations(self):
+        payload, _ = TestIncludeAnnotations._annotated_payload()
+        full = BinSet.read_binsfile(io.BytesIO(payload))
+        with AnnotationStore() as store:
+            light = BinSet.read_binsfile(io.BytesIO(payload), annotation_store=store)
+
+            assert light.bins == full.bins
+            assert light.contigs.keys() == full.contigs.keys()
+            for cid, contig in full.contigs.items():
+                assert light.contigs[cid].annotations is None
+                expected = "".join(
+                    a.to_gff_record() + "\n" for a in contig.annotations or []
+                )
+                assert store.read(cid) == expected
+
+    def test_gff_export_via_store_matches_in_memory(self, tmp_path):
+        payload, _ = TestIncludeAnnotations._annotated_payload()
+        expected_dir = tmp_path / "expected"
+        actual_dir = tmp_path / "actual"
+        expected_dir.mkdir()
+        actual_dir.mkdir()
+
+        BinSetExporter(BinSet.read_binsfile(io.BytesIO(payload))).export_gff(
+            outdir=expected_dir, group_gff=False
+        )
+        with AnnotationStore() as store:
+            light = BinSet.read_binsfile(
+                io.BytesIO(payload),
+                include_sequences=False,
+                annotation_store=store,
+            )
+            BinSetExporter(light, annotations=store).export_gff(
+                outdir=actual_dir, group_gff=False
+            )
+
+        expected = sorted(expected_dir.glob("*.gff"))
+        assert expected
+        assert sorted(p.name for p in actual_dir.glob("*.gff")) == [
+            p.name for p in expected
+        ]
+        for path in expected:
+            assert (actual_dir / path.name).read_text() == path.read_text()
+
+    def test_store_requires_include_annotations(self):
+        payload, _ = TestIncludeAnnotations._annotated_payload()
+        with (
+            AnnotationStore() as store,
+            pytest.raises(ValueError, match="include_annotations"),
+        ):
+            BinSet.read_binsfile(
+                io.BytesIO(payload), include_annotations=False, annotation_store=store
+            )

@@ -4,6 +4,7 @@ from typing import IO
 import click
 from loguru import logger
 
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
 from metabintools.export.binset_exporter import BinSetExporter
 
@@ -38,28 +39,33 @@ def gff(
 ):
     """Write stored bin annotations to a set of GFF files."""
     try:
-        logger.info(f"Reading BINS file from {binsfile.name}...")
-        binset = BinSet.read_binsfile(binsfile)
+        with AnnotationStore() as annotations:
+            logger.info(f"Reading BINS file from {binsfile.name}...")
+            binset = BinSet.read_binsfile(
+                binsfile,
+                include_sequences=False,
+                annotation_store=annotations,
+            )
 
-        outdir_path = Path(outdir)
-        if not outdir_path.exists():
-            logger.info(f"Creating output directory: {outdir_path}")
-            try:
-                outdir_path.mkdir(parents=True, exist_ok=True)
-            except OSError as e:
-                logger.error(f"Failed to create output directory: {e}")
-                raise click.ClickException(
-                    f"Failed to create output directory {outdir}: {e}"
-                )
+            outdir_path = Path(outdir)
+            if not outdir_path.exists():
+                logger.info(f"Creating output directory: {outdir_path}")
+                try:
+                    outdir_path.mkdir(parents=True, exist_ok=True)
+                except OSError as e:
+                    logger.error(f"Failed to create output directory: {e}")
+                    raise click.ClickException(
+                        f"Failed to create output directory {outdir}: {e}"
+                    )
 
-        logger.info(
-            f"Exporting {len(binset.bins) if binset.bins else 0} bin(s) to GFF..."
-        )
-        BinSetExporter(binset).export_gff(
-            outdir=outdir_path,
-            group_gff=group_gff,
-        )
-        logger.info("GFF export completed successfully.")
+            logger.info(
+                f"Exporting {len(binset.bins) if binset.bins else 0} bin(s) to GFF..."
+            )
+            BinSetExporter(binset, annotations=annotations).export_gff(
+                outdir=outdir_path,
+                group_gff=group_gff,
+            )
+            logger.info("GFF export completed successfully.")
 
     except click.ClickException:
         raise

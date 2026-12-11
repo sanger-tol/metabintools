@@ -6,6 +6,7 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 from metabintools.binstatistics import CalculateBinStatistics
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.bin_statistics import BinStatistics
 from metabintools.dataclasses.bin_taxonomy import BinTaxonomy
 from metabintools.dataclasses.contig import Contig
@@ -100,6 +101,7 @@ class Bin(BaseModel):
         self,
         contig_dict: dict[str, Contig],
         output_dir: Path,
+        annotations: AnnotationStore | None = None,
     ) -> None:
         """
         Writes the bin annotations to a GFF file.
@@ -107,15 +109,15 @@ class Bin(BaseModel):
         Args:
             contig_dict: Dictionary of contigs.
             output_dir: Path to the directory to write GFF files.
+            annotations: Store to read annotations from. If None, each contig's
+                `annotations` is used.
         """
-        bin_annotations = [
-            annotation
-            for cid in self.contigs
-            if (annotations := contig_dict[cid].annotations) is not None
-            for annotation in annotations
-        ]
+        if annotations is None:
+            has_annotations = any(contig_dict[cid].annotations for cid in self.contigs)
+        else:
+            has_annotations = any(annotations.size(cid) for cid in self.contigs)
 
-        if len(bin_annotations) == 0:
+        if not has_annotations:
             logger.warning(f"No annotations found for bin {self.id}, skipping.")
             return
 
@@ -123,6 +125,12 @@ class Bin(BaseModel):
 
         with open(outfile, "wt") as f:
             f.write("##gff-version 3\n")
-            f.writelines(
-                annotation.to_gff_record() + "\n" for annotation in bin_annotations
-            )
+            for cid in self.contigs:
+                if annotations is None:
+                    contig_annotations = contig_dict[cid].annotations or []
+                    f.writelines(
+                        annotation.to_gff_record() + "\n"
+                        for annotation in contig_annotations
+                    )
+                else:
+                    f.write(annotations.read(cid))

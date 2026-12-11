@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `export fasta` no longer holds every contig sequence in memory. Sequences are written to a temporary file (in the current directory) while the BINS file is read, which needs free disk space of roughly the total uncompressed sequence size. Threaded export is unchanged.
 - `export fasta` no longer parses contig annotations, so they are not held in memory. This does not affect the FASTA output.
 - `summarise bins` no longer parses contig annotations, so they are not held in memory. The bin summary is unchanged.
+- `export gff` no longer loads contig sequences or holds all annotations in memory. Annotations are written to a temporary file as GFF text (in the current directory) while the BINS file is read. The GFF output is unchanged.
 
 ## [[0.5.0](https://github.com/sanger-tol/metabintools/releases/tag/0.5.0)] - [2026-11-19]
 

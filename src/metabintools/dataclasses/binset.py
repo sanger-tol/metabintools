@@ -8,6 +8,7 @@ import zstandard as zstd
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator
 
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.bin import Bin
 from metabintools.dataclasses.contig import Contig
 from metabintools.dataclasses.sequence_store import SequenceStore
@@ -72,10 +73,11 @@ def _read_contigs(
     include_sequences: bool,
     sequence_store: SequenceStore | None,
     include_annotations: bool,
+    annotation_store: AnnotationStore | None,
 ) -> dict[str, Contig]:
-    """Read the contigs map one contig at a time, so each sequence is validated and
-    then kept, moved to the sequence store, or dropped before the next contig is
-    parsed."""
+    """Read the contigs map one contig at a time, so each sequence and annotation set
+    is validated and then kept, moved to its store, or dropped before the next contig
+    is parsed."""
     skip_keys = frozenset() if include_annotations else frozenset({"annotations"})
     contigs: dict[str, Contig] = {}
     for _, event, contig_id in events:
@@ -91,7 +93,11 @@ def _read_contigs(
                 sequence_store.add(contig_id, sequence)
             elif include_sequences:
                 raw["sequence"] = sequence
-        contigs[contig_id] = Contig.model_validate(raw)
+        contig = Contig.model_validate(raw)
+        if annotation_store is not None:
+            annotation_store.add_annotations(contig_id, contig.annotations)
+            contig = contig.model_copy(update={"annotations": None})
+        contigs[contig_id] = contig
     return contigs
 
 
@@ -133,6 +139,7 @@ class BinSet(BaseModel):
         include_sequences: bool = True,
         sequence_store: SequenceStore | None = None,
         include_annotations: bool = True,
+        annotation_store: AnnotationStore | None = None,
     ) -> "BinSet":
         """
         Read a BinSet from a binary stream, automatically detecting zstd compression.
@@ -149,18 +156,24 @@ class BinSet(BaseModel):
             include_annotations: Whether to keep contig annotations. When False, they
                 are skipped while parsing and `Contig.annotations` is None, so `trnas`
                 and the rRNA flags are empty.
+            annotation_store: If given, each contig's annotations are written to this
+                store as GFF text instead of being kept on the contig. Requires
+                include_annotations=True.
 
         Returns:
             BinSet instance
 
         Raises:
             ValueError: If include_sequences is True and a contig has no sequence,
-                or if a sequence_store is given together with include_sequences
+                if a sequence_store is given together with include_sequences, or if
+                an annotation_store is given together with include_annotations=False
             ijson.JSONError: If the JSON is malformed
             zstd.ZstdError: If the zstd data is corrupt
         """
         if sequence_store is not None and include_sequences:
             raise ValueError("sequence_store requires include_sequences=False.")
+        if annotation_store is not None and not include_annotations:
+            raise ValueError("annotation_store requires include_annotations=True.")
 
         buffered = (
             file
@@ -182,13 +195,19 @@ class BinSet(BaseModel):
             _, value_event, value = next(events)
             if key == "contigs" and value_event == "start_map":
                 fields["contigs"] = _read_contigs(
-                    events, include_sequences, sequence_store, include_annotations
+                    events,
+                    include_sequences,
+                    sequence_store,
+                    include_annotations,
+                    annotation_store,
                 )
             else:
                 fields[key] = _build_value(value_event, value, events)
 
         if sequence_store is not None:
             sequence_store.seal()
+        if annotation_store is not None:
+            annotation_store.seal()
         return cls(**fields)
 
     def _update_binset(self, bins: list[Bin] | None) -> "BinSet":

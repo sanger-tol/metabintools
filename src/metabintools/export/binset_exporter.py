@@ -8,6 +8,7 @@ import zstandard as zstd
 from loguru import logger
 from pydantic import TypeAdapter
 
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.bin import Bin
 from metabintools.dataclasses.contig import Contig
 from metabintools.dataclasses.sequence_store import SequenceStore
@@ -18,9 +19,15 @@ _BIN_ADAPTER = TypeAdapter(Bin)
 
 
 class BinSetExporter:
-    def __init__(self, binset, sequences: SequenceStore | None = None):
+    def __init__(
+        self,
+        binset,
+        sequences: SequenceStore | None = None,
+        annotations: AnnotationStore | None = None,
+    ):
         self.binset = binset
         self.sequences = sequences
+        self.annotations = annotations
 
     def write_binsfile(self, file: IO, compress: bool = False, level: int = 3):
         """
@@ -133,7 +140,11 @@ class BinSetExporter:
                 if not export_path.exists():
                     export_path.mkdir(parents=True, exist_ok=True)
 
-            bin.export_gff(self.binset.contigs, export_path)
+            bin.export_gff(
+                self.binset.contigs,
+                export_path,
+                annotations=self.annotations,
+            )
 
     def export_contig2bin(self, path: Path, group: str | None):
         """
