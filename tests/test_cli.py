@@ -6,7 +6,6 @@ import pytest
 from click.testing import CliRunner
 
 from metabintools.cli.cli import cli
-from metabintools.dataclasses.binset import BinSet
 
 TEST_DATA_DIR = Path(__file__).parent / "data"
 
@@ -582,6 +581,48 @@ class TestSummariseCommands:
         )
         assert result.exit_code == 0
 
+    @staticmethod
+    def _bin_summary_header(path: Path) -> list[str]:
+        with open(path) as f:
+            return f.readline().rstrip("\n").split("\t")
+
+    def test_summarise_bins_default_includes_statistics_and_taxonomy(
+        self, cli_runner, test_binset_file, tmp_path
+    ):
+        output_file = tmp_path / "bins_summary.tsv"
+        result = cli_runner.invoke(
+            cli,
+            ["summarise", "bins", str(test_binset_file), "-o", str(output_file)],
+        )
+        assert result.exit_code == 0
+        header = self._bin_summary_header(output_file)
+        assert "n50" in header
+        assert "tax_classification" in header
+
+    @pytest.mark.parametrize(
+        "flags", [["-S", "-T"], ["--no-include-statistics", "--no-include-taxonomy"]]
+    )
+    def test_summarise_bins_can_disable_statistics_and_taxonomy(
+        self, cli_runner, test_binset_file, tmp_path, flags
+    ):
+        output_file = tmp_path / "bins_summary.tsv"
+        result = cli_runner.invoke(
+            cli,
+            [
+                "summarise",
+                "bins",
+                str(test_binset_file),
+                "-o",
+                str(output_file),
+                *flags,
+            ],
+        )
+        assert result.exit_code == 0
+        header = self._bin_summary_header(output_file)
+        assert "id" in header
+        assert "n50" not in header
+        assert "tax_classification" not in header
+
     def test_summarise_contigs(self, cli_runner, test_binset_file, tmp_path):
         """Test summarizing contigs."""
         output_file = tmp_path / "contigs_summary.tsv"
@@ -690,7 +731,9 @@ class TestPipingWorkflows:
 class TestImportCoverageCommand:
     """Tests for the import coverage CLI command."""
 
-    def test_import_coverage_success(self, cli_runner, test_binset_file, coverage_file, tmp_path):
+    def test_import_coverage_success(
+        self, cli_runner, test_binset_file, coverage_file, tmp_path
+    ):
         """Test successful coverage import."""
         output_file = tmp_path / "output.bins"
         result = cli_runner.invoke(
@@ -712,7 +755,9 @@ class TestImportCoverageCommand:
         assert result.exit_code == 0
         assert output_file.exists()
 
-    def test_import_coverage_compress_option(self, cli_runner, test_binset_file, coverage_file, tmp_path):
+    def test_import_coverage_compress_option(
+        self, cli_runner, test_binset_file, coverage_file, tmp_path
+    ):
         """Test coverage import with compress flag."""
         output_file = tmp_path / "output.bins.zstd"
         result = cli_runner.invoke(
@@ -768,7 +813,9 @@ class TestImportCoverageCommand:
         )
         assert result.exit_code != 0
 
-    def test_import_coverage_missing_column_regex(self, cli_runner, test_binset_file, coverage_file):
+    def test_import_coverage_missing_column_regex(
+        self, cli_runner, test_binset_file, coverage_file
+    ):
         """Test coverage import fails without column-regex option."""
         result = cli_runner.invoke(
             cli,
@@ -784,7 +831,9 @@ class TestImportCoverageCommand:
         )
         assert result.exit_code != 0
 
-    def test_import_coverage_invalid_tool(self, cli_runner, test_binset_file, coverage_file):
+    def test_import_coverage_invalid_tool(
+        self, cli_runner, test_binset_file, coverage_file
+    ):
         """Test coverage import fails with invalid tool."""
         result = cli_runner.invoke(
             cli,

@@ -87,6 +87,11 @@ class BinSetExporter:
             logger.error("No bins to export.")
             raise click.ClickException("No bins to export.")
 
+        if any(contig.sequence is None for contig in self.binset.contigs.values()):
+            raise click.ClickException(
+                "Cannot export FASTA: sequences were not loaded."
+            )
+
         def export_bin(bin):
             logger.info(f"Exporting FASTA for bin {bin.id}.")
             export_path = outdir

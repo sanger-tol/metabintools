@@ -14,8 +14,8 @@ from metabintools.dataclasses.annotation import Annotation
 class Contig(BaseModel):
     id: str = Field(..., description="Contig ID.")
     header: str = Field(..., description="Full contig header including ID.")
-    sequence: Annotated[str, StringConstraints(pattern=r"^[ACGTN]+$")] = Field(
-        ..., description="Sequence of the contig."
+    sequence: Annotated[str, StringConstraints(pattern=r"^[ACGTN]+$")] | None = Field(
+        None, description="Sequence of the contig. None when not loaded."
     )
     sequence_length: Annotated[int, Field(gt=0)] = Field(
         ..., description="Length of the sequence."
@@ -36,7 +36,7 @@ class Contig(BaseModel):
 
     @model_validator(mode="after")
     def _compute_gc(self) -> "Contig":
-        if self.gc is None:
+        if self.gc is None and self.sequence is not None:
             self.gc = (
                 self.sequence.count("G") + self.sequence.count("C")
             ) / self.sequence_length

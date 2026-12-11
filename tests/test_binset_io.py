@@ -1,0 +1,127 @@
+"""Tests for streaming BINS file reads and sequence-less reads."""
+
+import io
+import json
+from pathlib import Path
+
+import click
+import pytest
+
+from metabintools.dataclasses.binset import BinSet
+from metabintools.export.binset_exporter import BinSetExporter
+
+TEST_DATA_DIR = Path(__file__).parent / "data"
+PLAIN_BINS = TEST_DATA_DIR / "test_binset.bins"
+ZSTD_BINS = TEST_DATA_DIR / "test_binset.bins.zstd"
+
+
+def read_full(path: Path) -> BinSet:
+    with open(path, "rb") as f:
+        return BinSet.read_binsfile(f)
+
+
+class TestReadBinsfile:
+    def test_plain_matches_full_json_parse(self):
+        raw = PLAIN_BINS.read_bytes()
+        expected = BinSet.model_validate_json(raw)
+        assert read_full(PLAIN_BINS) == expected
+
+    def test_zstd_matches_plain(self):
+        assert read_full(ZSTD_BINS) == read_full(PLAIN_BINS)
+
+    def test_bytesio_without_peek(self):
+        binset = BinSet.read_binsfile(io.BytesIO(PLAIN_BINS.read_bytes()))
+        assert binset == read_full(PLAIN_BINS)
+
+    def test_bytesio_zstd(self):
+        binset = BinSet.read_binsfile(io.BytesIO(ZSTD_BINS.read_bytes()))
+        assert binset == read_full(PLAIN_BINS)
+
+    def test_sequences_kept_by_default(self):
+        binset = read_full(PLAIN_BINS)
+        assert all(c.sequence for c in binset.contigs.values())
+
+    def test_include_sequences_false_drops_sequences(self):
+        with open(PLAIN_BINS, "rb") as f:
+            light = BinSet.read_binsfile(f, include_sequences=False)
+        full = read_full(PLAIN_BINS)
+
+        assert light.contigs.keys() == full.contigs.keys()
+        for cid, contig in light.contigs.items():
+            assert contig.sequence is None
+            assert contig.gc == full.contigs[cid].gc
+            assert contig.sequence_length == full.contigs[cid].sequence_length
+        assert light.bins == full.bins
+
+    def test_missing_sequence_raises_when_sequences_required(self):
+        payload = json.dumps(
+            {
+                "contigs": {
+                    "c1": {"id": "c1", "header": "c1", "sequence_length": 4},
+                },
+                "bins": None,
+            }
+        ).encode()
+        with pytest.raises(ValueError, match="c1"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    def test_null_sequence_raises_when_sequences_required(self):
+        payload = json.dumps(
+            {
+                "contigs": {
+                    "c1": {
+                        "id": "c1",
+                        "header": "c1",
+                        "sequence": None,
+                        "sequence_length": 4,
+                    },
+                },
+                "bins": None,
+            }
+        ).encode()
+        with pytest.raises(ValueError, match="c1"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    def test_missing_sequence_allowed_when_sequences_not_required(self):
+        payload = json.dumps(
+            {
+                "contigs": {
+                    "c1": {
+                        "id": "c1",
+                        "header": "c1",
+                        "sequence_length": 4,
+                        "gc": 0.5,
+                    },
+                },
+                "bins": None,
+            }
+        ).encode()
+        binset = BinSet.read_binsfile(io.BytesIO(payload), include_sequences=False)
+        assert binset.contigs["c1"].sequence is None
+        assert binset.contigs["c1"].gc == 0.5
+
+
+class TestWriteReadRoundTrip:
+    @pytest.mark.parametrize("compress", [False, True])
+    def test_round_trip(self, compress):
+        original = read_full(PLAIN_BINS)
+        buffer = io.BytesIO()
+        BinSetExporter(original).write_binsfile(buffer, compress=compress)
+        buffer.seek(0)
+
+        assert BinSet.read_binsfile(buffer) == original
+
+
+class TestExportFastaGuard:
+    def test_export_fasta_rejects_sequence_less_binset(self, tmp_path):
+        with open(PLAIN_BINS, "rb") as f:
+            light = BinSet.read_binsfile(f, include_sequences=False)
+
+        with pytest.raises(click.ClickException, match="not loaded"):
+            BinSetExporter(light).export_fasta(outdir=tmp_path, compress=False)
+
+    def test_export_fasta_works_with_full_binset(self, tmp_path):
+        BinSetExporter(read_full(PLAIN_BINS)).export_fasta(
+            outdir=tmp_path, compress=False
+        )
+        assert list(tmp_path.glob("*.fa"))

@@ -32,7 +32,7 @@ def summarise_groups(
     """
     try:
         logger.info("Reading BINS file(s)...")
-        binset = BinSet.read_binsfile(binsfile)
+        binset = BinSet.read_binsfile(binsfile, include_sequences=False)
 
         output_path = Path(output)
         logger.info(f"Writing bin summary to {output_path}")

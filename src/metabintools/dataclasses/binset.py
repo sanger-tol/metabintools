@@ -1,6 +1,9 @@
+import io
+from collections.abc import Iterator
 from pathlib import Path
-from typing import IO
+from typing import IO, Any, cast
 
+import ijson
 import zstandard as zstd
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator
@@ -15,6 +18,46 @@ from metabintools.import_data.quality import QualityReader
 from metabintools.import_data.taxonomy import TaxonomyReader
 from metabintools.operations.rename import rename_bins as apply_rename_bins
 from metabintools.query.query_parser import parse_filter_query
+
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+
+
+def _build_value(event: str, value: Any, events: Iterator[tuple[str, str, Any]]) -> Any:
+    """Build a Python object from an ijson event, consuming events up to its end."""
+    if event == "start_map":
+        obj: dict[str, Any] = {}
+        for _, map_event, key in events:
+            if map_event == "end_map":
+                return obj
+            _, value_event, item = next(events)
+            obj[key] = _build_value(value_event, item, events)
+    if event == "start_array":
+        arr: list[Any] = []
+        for _, array_event, item in events:
+            if array_event == "end_array":
+                return arr
+            arr.append(_build_value(array_event, item, events))
+    return value
+
+
+def _read_contigs(
+    events: Iterator[tuple[str, str, Any]], include_sequences: bool
+) -> dict[str, Contig]:
+    """Read the contigs map one contig at a time, so each sequence is validated and
+    then kept or dropped before the next contig is parsed."""
+    contigs: dict[str, Contig] = {}
+    for _, event, contig_id in events:
+        if event == "end_map":
+            return contigs
+        _, value_event, value = next(events)
+        raw = _build_value(value_event, value, events)
+        if isinstance(raw, dict):
+            if include_sequences and raw.get("sequence") is None:
+                raise ValueError(f"Contig {contig_id} has no sequence.")
+            if not include_sequences:
+                raw.pop("sequence", None)
+        contigs[contig_id] = Contig.model_validate(raw)
+    return contigs
 
 
 class BinSet(BaseModel):
@@ -49,29 +92,50 @@ class BinSet(BaseModel):
         return bins
 
     @classmethod
-    def read_binsfile(cls, file: IO) -> "BinSet":
+    def read_binsfile(cls, file: IO, include_sequences: bool = True) -> "BinSet":
         """
         Read a BinSet from a binary stream, automatically detecting zstd compression.
 
+        The JSON is parsed incrementally, one contig at a time, so the full document
+        is never held in memory.
+
         Args:
             file: Binary input stream (file-like object)
+            include_sequences: Whether to keep contig sequences. When False, sequences
+                are discarded while parsing and `Contig.sequence` is None.
 
         Returns:
             BinSet instance
 
         Raises:
-            ValueError: If the data is invalid or decompression fails
+            ValueError: If include_sequences is True and a contig has no sequence
+            ijson.JSONError: If the JSON is malformed
+            zstd.ZstdError: If the zstd data is corrupt
         """
-        data = file.read()
+        buffered = (
+            file
+            if isinstance(file, io.BufferedReader)
+            else io.BufferedReader(cast(Any, file))
+        )
 
-        try:
-            dctx = zstd.ZstdDecompressor()
-            json_bytes = dctx.stream_reader(data).read()
-        except zstd.ZstdError:
-            json_bytes = data
-        del data
+        if buffered.peek(4)[:4] == ZSTD_MAGIC:
+            source = zstd.ZstdDecompressor().stream_reader(buffered)
+        else:
+            source = buffered
 
-        return cls.model_validate_json(json_bytes)
+        events = ijson.parse(source, use_float=True)
+        next(events)
+        fields: dict[str, Any] = {}
+        for _, event, key in events:
+            if event == "end_map":
+                break
+            _, value_event, value = next(events)
+            if key == "contigs" and value_event == "start_map":
+                fields["contigs"] = _read_contigs(events, include_sequences)
+            else:
+                fields[key] = _build_value(value_event, value, events)
+
+        return cls(**fields)
 
     def _update_binset(self, bins: list[Bin] | None) -> "BinSet":
         """Update the binset with a new list of bins, sorted by length.

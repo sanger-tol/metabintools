@@ -418,8 +418,8 @@ Arguments:
 Options:
 
 - ``--output, -o``: Output TSV file path (required)
-- ``--include-statistics, -s``: Include computed statistics (default: true)
-- ``--include-taxonomy, -t``: Include taxonomy information (default: true)
+- ``--include-statistics, -s`` / ``--no-include-statistics, -S``: Include computed statistics (default: true)
+- ``--include-taxonomy, -t`` / ``--no-include-taxonomy, -T``: Include taxonomy information (default: true)
 
 Example:
 

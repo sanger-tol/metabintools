@@ -17,16 +17,14 @@ from metabintools.export.binset_exporter import BinSetExporter
     help="Output TSV file path for bin summary",
 )
 @click.option(
-    "--include-statistics",
-    "-s",
-    is_flag=True,
+    "--include-statistics/--no-include-statistics",
+    "-s/-S",
     help="(optional) Include statistics in the output.",
     default=True,
 )
 @click.option(
-    "--include-taxonomy",
-    "-t",
-    is_flag=True,
+    "--include-taxonomy/--no-include-taxonomy",
+    "-t/-T",
     help="(optional) Include taxonomy in the output.",
     default=True,
 )
@@ -40,13 +38,13 @@ from metabintools.export.binset_exporter import BinSetExporter
 def summarise_bins(
     binsfile: IO,
     output: str,
-    include_statistics: bool = False,
-    include_taxonomy: bool = False,
+    include_statistics: bool = True,
+    include_taxonomy: bool = True,
 ):
     """Write a summary of the bins in the BINS file to the output."""
     try:
         logger.info("Reading BINS file(s)...")
-        binset = BinSet.read_binsfile(binsfile)
+        binset = BinSet.read_binsfile(binsfile, include_sequences=False)
 
         output_path = Path(output)
         logger.info(f"Writing bin summary to {output_path}")

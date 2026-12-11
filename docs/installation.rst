@@ -39,6 +39,7 @@ Requirements
 - Dependencies will be installed automatically:
 
   - click >= 8.5.0 (CLI framework)
+  - ijson >= 3.3.0 (Streaming JSON parsing)
   - loguru >= 0.7.3 (Logging)
   - pydantic >= 2.13.5 (Data validation)
   - pyfastx >= 2.3.1 (FASTA/FASTQ parsing)

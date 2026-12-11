@@ -30,7 +30,7 @@ def summarise_contigs(
     """Write a summary of the bins in the BINS file to the output."""
     try:
         logger.info("Reading BINS file(s)...")
-        binset = BinSet.read_binsfile(binsfile)
+        binset = BinSet.read_binsfile(binsfile, include_sequences=False)
 
         output_path = Path(output)
         logger.info(f"Writing contig summary to {output_path}")

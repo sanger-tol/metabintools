@@ -11,6 +11,7 @@ license-files = ["LICEN[CS]E*"]
 requires-python = ">=3.13"
 dependencies = [
     "click>=8.5.0",
+    "ijson>=3.3.0",
     "loguru>=0.7.3",
     "pydantic>=2.13.5",
     "pyfastx>=2.3.1",
