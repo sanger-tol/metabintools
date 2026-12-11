@@ -1,4 +1,5 @@
 import gzip
+from functools import partial
 from pathlib import Path
 
 from loguru import logger
@@ -8,6 +9,8 @@ from metabintools.binstatistics import CalculateBinStatistics
 from metabintools.dataclasses.bin_statistics import BinStatistics
 from metabintools.dataclasses.bin_taxonomy import BinTaxonomy
 from metabintools.dataclasses.contig import Contig
+
+GZIP_COMPRESSLEVEL = 6
 
 
 class Bin(BaseModel):
@@ -76,7 +79,9 @@ class Bin(BaseModel):
         bin_contigs = {cid: contig_dict[cid] for cid in self.contigs}
 
         outfile = output_dir / (f"{self.id}.fa" + (".gz" if compress else ""))
-        open_func = gzip.open if compress else open
+        open_func = (
+            partial(gzip.open, compresslevel=GZIP_COMPRESSLEVEL) if compress else open
+        )
 
         with open_func(outfile, "wt") as f:
             for contig in bin_contigs.values():

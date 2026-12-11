@@ -14,7 +14,7 @@ from metabintools.export.binset_exporter import BinSetExporter
     "-z",
     "compress",
     is_flag=True,
-    help="(optional) Compress the output using zstd.",
+    help="(optional) Compress the output using gzip.",
 )
 @click.option(
     "--outdir",
@@ -37,6 +37,13 @@ from metabintools.export.binset_exporter import BinSetExporter
     is_flag=True,
     help="(optional) Write each FASTA in a subdirectory named after the bin's group.",
 )
+@click.option(
+    "--threads",
+    "-t",
+    type=click.IntRange(min=1),
+    default=None,
+    help="(optional) Number of bins to export in parallel (default: CPU count).",
+)
 @click.argument(
     "binsfile",
     type=click.File("rb"),
@@ -51,6 +58,7 @@ def fasta(
     compress: bool = False,
     preserve_headers: bool = False,
     group_fasta: bool = False,
+    threads: int | None = None,
 ):
     """Export a BINS file to FASTA."""
     try:
@@ -76,6 +84,7 @@ def fasta(
             compress=compress,
             preserve_headers=preserve_headers,
             group_fasta=group_fasta,
+            threads=threads,
         )
         logger.info("FASTA export completed successfully.")
 

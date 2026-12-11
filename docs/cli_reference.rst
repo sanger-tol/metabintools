@@ -210,6 +210,7 @@ Options:
 - ``--compress, -z``: Compress output FASTA files with gzip
 - ``--preserve-headers, -h``: Keep original FASTA headers
 - ``--group-fasta, -g``: Create subdirectories for each bin group
+- ``--threads, -t``: Number of bins to export in parallel (default: CPU count)
 
 Example:
 

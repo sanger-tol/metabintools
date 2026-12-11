@@ -1,4 +1,5 @@
 import csv
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import IO
 
@@ -67,29 +68,39 @@ class BinSetExporter:
         compress: bool,
         preserve_headers: bool = False,
         group_fasta: bool = False,
+        threads: int | None = None,
     ):
         """
         Export FASTA files for each bin in the BinSet.
+
+        Bins are written in parallel. Compression releases the GIL, so threads
+        give a real speedup.
 
         Args:
             outdir: Directory to save FASTA files
             compress: Whether to compress the output
             preserve_headers: Whether to preserve FASTA headers
+            group_fasta: Whether to write each bin into a group subdirectory
+            threads: Number of worker threads (default: number of CPUs)
         """
         if self.binset.bins is None:
             logger.error("No bins to export.")
             raise click.ClickException("No bins to export.")
-        for bin in self.binset.bins:
+
+        def export_bin(bin):
             logger.info(f"Exporting FASTA for bin {bin.id}.")
             export_path = outdir
             if group_fasta:
                 export_path = outdir / bin.group
-                if not export_path.exists():
-                    export_path.mkdir(parents=True, exist_ok=True)
+                export_path.mkdir(parents=True, exist_ok=True)
 
             bin.export_fasta(
                 self.binset.contigs, export_path, preserve_headers, compress
             )
+
+        with ThreadPoolExecutor(max_workers=threads) as executor:
+            # list() forces evaluation so any worker exception is re-raised here
+            list(executor.map(export_bin, self.binset.bins))
 
     def export_gff(self, outdir: Path, group_gff: bool):
         """

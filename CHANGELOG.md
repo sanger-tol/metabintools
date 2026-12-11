@@ -3,6 +3,11 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- FASTA export (`export fasta`) now writes bins in parallel. The new `--threads/-t` option sets the number of workers (default: CPU count).
+- Gzipped FASTA output now uses compression level 6 instead of Python's default of 9, which is much faster with only a small increase in file size.
+
 ## [[0.5.0](https://github.com/sanger-tol/metabintools/releases/tag/0.5.0)] - [2026-11-19]
 
 - Various performance fixes
