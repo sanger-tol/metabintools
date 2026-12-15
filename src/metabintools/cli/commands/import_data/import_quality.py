@@ -9,7 +9,7 @@ from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
 from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.enums import QualityTool
-from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.export.binset_exporter import BinSetExporter, open_output
 
 
 @click.command("quality")
@@ -33,7 +33,13 @@ from metabintools.export.binset_exporter import BinSetExporter
     help="Input file containing quality scores.",
     required=True,
 )
-@click.option("--output", "-o", type=click.File("wb"), default="-", required=False)
+@click.option(
+    "--output",
+    "-o",
+    type=click.Path(dir_okay=False, allow_dash=True),
+    default="-",
+    required=False,
+)
 @click.argument(
     "binsfile",
     type=click.File("rb"),
@@ -43,7 +49,7 @@ from metabintools.export.binset_exporter import BinSetExporter
 )
 def import_quality(
     binsfile: IO,
-    output: IO,
+    output: str,
     quality: str,
     tool: QualityTool,
     compress: bool = False,
@@ -76,10 +82,11 @@ def import_quality(
             logger.info("Updating statistics...")
             out_binset = out_binset.update_statistics(annotations=annotations)
 
+            out = stack.enter_context(open_output(output))
             logger.info("Writing BINS file...")
             BinSetExporter(
                 out_binset, sequences=sequences, annotations=annotations
-            ).write_binsfile(output, compress=compress)
+            ).write_binsfile(out, compress=compress)
         logger.info("Quality import completed successfully.")
 
     except click.ClickException:

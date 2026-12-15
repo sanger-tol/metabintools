@@ -1,6 +1,5 @@
 import csv
 import sys
-import uuid
 from collections.abc import Generator, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
@@ -11,6 +10,7 @@ import click
 import zstandard as zstd
 from loguru import logger
 
+from metabintools.bin_utils import atomic_path
 from metabintools.bins_format import (
     format_annotation,
     format_bin,
@@ -67,15 +67,8 @@ def open_output(path: str) -> Generator[IO[bytes]]:
         yield sys.stdout.buffer
         return
 
-    target = Path(path)
-    tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        with tmp.open("xb") as out:
-            yield out
-        tmp.replace(target)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    with atomic_path(path) as tmp, tmp.open("xb") as out:
+        yield out
 
 
 def header_and_bin_lines(
@@ -244,7 +237,7 @@ class BinSetExporter:
             logger.warning("No contigs to write.")
             return
 
-        with open(output_path, "w", newline="") as f:
+        with atomic_path(output_path) as tmp, open(tmp, "w", newline="") as f:
             writer = csv.DictWriter(
                 f, fieldnames=list(summarised[0].keys()), delimiter="\t"
             )
@@ -269,7 +262,7 @@ def export_contig2bin(
         logger.error("No bins to export.")
         raise click.ClickException("No bins to export.")
 
-    with open(path, "w") as f:
+    with atomic_path(path) as tmp, open(tmp, "w") as f:
         for bin in bins:
             if group is None or group == bin.group:
                 contigs = bin.contigs
@@ -351,7 +344,7 @@ def write_bin_summary_tsv(
                 all_fieldnames.append(key)
                 seen.add(key)
 
-    with open(output_path, "w", newline="") as f:
+    with atomic_path(output_path) as tmp, open(tmp, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=all_fieldnames, delimiter="\t")
         writer.writeheader()
         writer.writerows(summarised)
@@ -394,7 +387,7 @@ def write_group_summary_tsv(
 
     # Write to TSV
     fieldnames = ["group", "total", "high", "medium", "low", "unknown"]
-    with open(output_path, "w", newline="") as f:
+    with atomic_path(output_path) as tmp, open(tmp, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter="\t")
         writer.writeheader()
         for group, counts in out_dict.items():

@@ -9,7 +9,7 @@ from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
 from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.enums import TaxonomyTool
-from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.export.binset_exporter import BinSetExporter, open_output
 
 
 @click.command("taxonomy")
@@ -32,7 +32,13 @@ from metabintools.export.binset_exporter import BinSetExporter
     help="Input file containing bin-level taxonomy information",
     required=True,
 )
-@click.option("--output", "-o", type=click.File("wb"), default="-", required=False)
+@click.option(
+    "--output",
+    "-o",
+    type=click.Path(dir_okay=False, allow_dash=True),
+    default="-",
+    required=False,
+)
 @click.argument(
     "binsfile",
     type=click.File("rb"),
@@ -42,7 +48,7 @@ from metabintools.export.binset_exporter import BinSetExporter
 )
 def import_taxonomy(
     binsfile: IO,
-    output: IO,
+    output: str,
     taxonomy: str,
     tool: TaxonomyTool,
     compress: bool = False,
@@ -72,10 +78,11 @@ def import_taxonomy(
             logger.info(f"Adding taxonomy from {Path(taxonomy).name}...")
             out_binset = binset.add_bin_taxonomy(Path(taxonomy), tool)
 
+            out = stack.enter_context(open_output(output))
             logger.info("Writing BINS file...")
             BinSetExporter(
                 out_binset, sequences=sequences, annotations=annotations
-            ).write_binsfile(output, compress=compress)
+            ).write_binsfile(out, compress=compress)
         logger.info("Taxonomy import completed successfully.")
 
     except click.ClickException:

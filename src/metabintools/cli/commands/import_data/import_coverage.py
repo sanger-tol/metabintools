@@ -9,7 +9,7 @@ from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
 from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.enums import CoverageTool
-from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.export.binset_exporter import BinSetExporter, open_output
 
 
 @click.command("coverage")
@@ -39,7 +39,13 @@ from metabintools.export.binset_exporter import BinSetExporter
     help="A regular expression that uniquely identifies the sample coverage column in the coverage input file.",
     required=True,
 )
-@click.option("--output", "-o", type=click.File("wb"), default="-", required=False)
+@click.option(
+    "--output",
+    "-o",
+    type=click.Path(dir_okay=False, allow_dash=True),
+    default="-",
+    required=False,
+)
 @click.argument(
     "binsfile",
     type=click.File("rb"),
@@ -50,7 +56,7 @@ from metabintools.export.binset_exporter import BinSetExporter
 def import_coverage(
     binsfile: IO,
     coverage: str,
-    output: IO,
+    output: str,
     tool: CoverageTool,
     column_regex: str,
     compress: bool = False,
@@ -77,10 +83,11 @@ def import_coverage(
             logger.info("Updating statistics...")
             out_binset = out_binset.update_statistics(annotations=annotations)
 
+            out = stack.enter_context(open_output(output))
             logger.info("Writing BINS file...")
             BinSetExporter(
                 out_binset, sequences=sequences, annotations=annotations
-            ).write_binsfile(output, compress=compress)
+            ).write_binsfile(out, compress=compress)
         logger.info("Coverage import completed successfully.")
 
     except click.ClickException:

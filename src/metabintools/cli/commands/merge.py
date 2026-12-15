@@ -7,7 +7,7 @@ from loguru import logger
 from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
 from metabintools.dataclasses.sequence_store import SequenceStore
-from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.export.binset_exporter import BinSetExporter, open_output
 from metabintools.operations.merge import MergeInput, merge_binsets
 
 
@@ -22,7 +22,7 @@ from metabintools.operations.merge import MergeInput, merge_binsets
 @click.option(
     "--output",
     "-o",
-    type=click.File("wb"),
+    type=click.Path(dir_okay=False, allow_dash=True),
     default="-",
     required=False,
     help="Output file for merged BINS files (defaults to stdout)",
@@ -36,7 +36,7 @@ from metabintools.operations.merge import MergeInput, merge_binsets
 )
 def merge(
     binsfiles: list[IO],
-    output: IO,
+    output: str,
     compress: bool = False,
 ):
     """Merge a set of BINS files together."""
@@ -66,10 +66,11 @@ def merge(
                 out_annotations=out_annotations,
             )
 
+            out = stack.enter_context(open_output(output))
             logger.info("Writing merged BINS file...")
             BinSetExporter(
                 merged, sequences=out_sequences, annotations=out_annotations
-            ).write_binsfile(output, compress=compress)
+            ).write_binsfile(out, compress=compress)
         logger.info("Merge operation completed successfully.")
 
     except click.ClickException:

@@ -1,6 +1,5 @@
 from contextlib import ExitStack
 from pathlib import Path
-from typing import IO
 
 import click
 from loguru import logger
@@ -8,7 +7,7 @@ from loguru import logger
 from metabintools.dataclasses.binset import BinSet
 from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.enums import Assembler
-from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.export.binset_exporter import BinSetExporter, open_output
 from metabintools.import_data.assembly import parse_assembly_fasta
 
 
@@ -26,14 +25,20 @@ from metabintools.import_data.assembly import parse_assembly_fasta
     help="Name of the assembler used to produce the assembly (optional)",
     required=False,
 )
-@click.option("--output", "-o", type=click.File("wb"), default="-", required=False)
+@click.option(
+    "--output",
+    "-o",
+    type=click.Path(dir_okay=False, allow_dash=True),
+    default="-",
+    required=False,
+)
 @click.argument(
     "assembly",
     type=click.Path(exists=True, dir_okay=False, file_okay=True),
     help="The assembly to import.",
 )
 def import_assembly(
-    assembly: str, assembler: Assembler | None, output: IO, compress: bool = False
+    assembly: str, assembler: Assembler | None, output: str, compress: bool = False
 ):
     """Import a metagenome assembly to initialise a BINS file."""
     try:
@@ -59,9 +64,10 @@ def import_assembly(
 
             binset = BinSet(contigs=parsed_assembly, bins=None)
 
+            out = stack.enter_context(open_output(output))
             logger.info("Writing BINS file...")
             BinSetExporter(binset, sequences=sequences).write_binsfile(
-                output, compress=compress
+                out, compress=compress
             )
         logger.info("Assembly import completed successfully.")
 

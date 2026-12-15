@@ -1,4 +1,24 @@
+import uuid
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
+
+
+@contextmanager
+def atomic_path(path: str | Path) -> Generator[Path]:
+    """
+    Yield a temporary path beside `path`, which replaces `path` only if the block
+    completes. On error the temporary file is removed and any existing file at `path`
+    is left unchanged.
+    """
+    target = Path(path)
+    tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        yield tmp
+        tmp.replace(target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def get_extension(file: Path) -> str:

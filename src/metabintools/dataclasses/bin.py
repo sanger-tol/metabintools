@@ -5,6 +5,7 @@ from pathlib import Path
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from metabintools.bin_utils import atomic_path
 from metabintools.binstatistics import CalculateBinStatistics
 from metabintools.dataclasses.annotation import Annotation
 from metabintools.dataclasses.annotation_store import AnnotationStore
@@ -99,7 +100,7 @@ class Bin(BaseModel):
             partial(gzip.open, compresslevel=GZIP_COMPRESSLEVEL) if compress else open
         )
 
-        with open_func(outfile, "wt") as f:
+        with atomic_path(outfile) as tmp, open_func(tmp, "wt") as f:
             for contig_id, contig in bin_contigs.items():
                 logger.debug(f"Writing contig {contig.id}")
                 header = contig.header if preserve_headers else contig.id
@@ -135,7 +136,7 @@ class Bin(BaseModel):
 
         outfile = output_dir / f"{self.id}.gff"
 
-        with open(outfile, "wt") as f:
+        with atomic_path(outfile) as tmp, open(tmp, "wt") as f:
             f.write("##gff-version 3\n")
             for cid in self.contigs:
                 f.writelines(

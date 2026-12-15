@@ -8,7 +8,7 @@ from loguru import logger
 from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
 from metabintools.dataclasses.sequence_store import SequenceStore
-from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.export.binset_exporter import BinSetExporter, open_output
 
 
 @click.command("annotation")
@@ -33,7 +33,13 @@ from metabintools.export.binset_exporter import BinSetExporter
     help="Overwrite existing annotations if they already exist",
     required=False,
 )
-@click.option("--output", "-o", type=click.File("wb"), default="-", required=False)
+@click.option(
+    "--output",
+    "-o",
+    type=click.Path(dir_okay=False, allow_dash=True),
+    default="-",
+    required=False,
+)
 @click.argument(
     "binsfile",
     type=click.File("rb"),
@@ -44,7 +50,7 @@ from metabintools.export.binset_exporter import BinSetExporter
 def import_annotation(
     binsfile: IO,
     gff: tuple[str, ...],
-    output: IO,
+    output: str,
     compress: bool = False,
     overwrite: bool = False,
 ):
@@ -86,10 +92,11 @@ def import_annotation(
                 annotations=annotations
             )
 
+            out = stack.enter_context(open_output(output))
             logger.info("Writing BINS file...")
             BinSetExporter(
                 annotated_binset, sequences=sequences, annotations=annotations
-            ).write_binsfile(output, compress=compress)
+            ).write_binsfile(out, compress=compress)
         logger.info("Annotation import completed successfully.")
 
     except click.ClickException:
