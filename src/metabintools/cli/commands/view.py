@@ -6,7 +6,11 @@ from loguru import logger
 
 from metabintools.bins_format import BinsFormatError
 from metabintools.dataclasses.binset import BinsStream, select_bins
-from metabintools.export.binset_exporter import header_and_bin_lines, write_lines
+from metabintools.export.binset_exporter import (
+    header_and_bin_lines,
+    open_output,
+    write_lines,
+)
 from metabintools.query.query_parser import get_available_fields
 
 
@@ -21,7 +25,7 @@ from metabintools.query.query_parser import get_available_fields
 @click.option(
     "--output",
     "-o",
-    type=click.File("wb"),
+    type=click.Path(dir_okay=False, allow_dash=True),
     default="-",
     required=False,
     help="Output file for filtered bins (defaults to stdout)",
@@ -45,7 +49,7 @@ from metabintools.query.query_parser import get_available_fields
 def view_bins(
     binsfile: IO | None,
     query: str | None,
-    output: IO,
+    output: str,
     compress: bool = False,
     list_fields: bool = False,
 ):
@@ -98,11 +102,12 @@ def view_bins(
 
         logger.info("Writing filtered BINS file...")
         contig_lines = (line for _, _, line in stream.contig_lines())
-        write_lines(
-            output,
-            chain(header_and_bin_lines(stream.program_lines, bins), contig_lines),
-            compress=compress,
-        )
+        with open_output(output) as out:
+            write_lines(
+                out,
+                chain(header_and_bin_lines(stream.program_lines, bins), contig_lines),
+                compress=compress,
+            )
         logger.info("Filter operation completed successfully.")
 
     except click.ClickException:

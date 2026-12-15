@@ -1,8 +1,9 @@
 import csv
 import sys
-from collections.abc import Iterable, Iterator
+import uuid
+from collections.abc import Generator, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import IO
 
@@ -50,6 +51,31 @@ def write_lines(
             out.write(f"{line}\n".encode())
 
     file.flush()
+
+
+@contextmanager
+def open_output(path: str) -> Generator[IO[bytes]]:
+    """
+    Yield a binary stream for writing a BINS file.
+
+    Output is written to a temporary file beside `path`, which replaces `path` only
+    if the block completes. On error the temporary file is removed and any existing
+    file at `path` is left unchanged. Stdout ("-") is written directly, so after an
+    error it may hold partial output.
+    """
+    if path == "-":
+        yield sys.stdout.buffer
+        return
+
+    target = Path(path)
+    tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with tmp.open("xb") as out:
+            yield out
+        tmp.replace(target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def header_and_bin_lines(

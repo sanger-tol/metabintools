@@ -925,6 +925,18 @@ class TestStreamingCommands:
 
         assert result.exit_code != 0
         assert "no CONTIG line: c3" in result.output
+        assert not out.exists()
+        assert list(tmp_path.glob(".*.tmp")) == []
+
+    def test_trim_error_keeps_existing_output_file(self, cli_runner, tmp_path):
+        src = _bins_file(tmp_path, _BIN_C1_C3, _C1)
+        out = tmp_path / "trimmed.bins"
+        out.write_text("previous\n")
+        result = cli_runner.invoke(cli, ["trim", str(src), "-o", str(out)])
+
+        assert result.exit_code != 0
+        assert out.read_text() == "previous\n"
+        assert list(tmp_path.glob(".*.tmp")) == []
 
     @pytest.mark.parametrize("command", [["view"], ["rename", "-n", "bin_{group}"]])
     def test_contig_and_annot_lines_are_copied_unchanged(
@@ -939,6 +951,20 @@ class TestStreamingCommands:
         assert result.exit_code == 0, result.output
         prefixes = ("CONTIG", "ANNOT")
         assert _lines_with_prefix(out, prefixes) == _lines_with_prefix(src, prefixes)
+        assert list(tmp_path.glob(".*.tmp")) == []
+
+    @pytest.mark.parametrize("command", [["view"], ["rename", "-n", "bin_{group}"]])
+    def test_malformed_contig_line_leaves_no_output(
+        self, cli_runner, tmp_path, command
+    ):
+        # The bad line comes after a valid CONTIG line, so output is partly written.
+        src = _bins_file(tmp_path, _BIN_C1_C3, _C1, "CONTIG\theader=c9")
+        out = tmp_path / "out.bins"
+        result = cli_runner.invoke(cli, [*command, str(src), "-o", str(out)])
+
+        assert result.exit_code != 0
+        assert not out.exists()
+        assert list(tmp_path.glob(".*.tmp")) == []
 
     @pytest.mark.parametrize(
         "command",

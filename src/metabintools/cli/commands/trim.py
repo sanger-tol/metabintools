@@ -7,7 +7,11 @@ from loguru import logger
 
 from metabintools.bins_format import BinsFormatError
 from metabintools.dataclasses.binset import BinsStream
-from metabintools.export.binset_exporter import header_and_bin_lines, write_lines
+from metabintools.export.binset_exporter import (
+    header_and_bin_lines,
+    open_output,
+    write_lines,
+)
 
 
 @click.command("trim")
@@ -21,7 +25,7 @@ from metabintools.export.binset_exporter import header_and_bin_lines, write_line
 @click.option(
     "--output",
     "-o",
-    type=click.File("wb"),
+    type=click.Path(dir_okay=False, allow_dash=True),
     default="-",
     required=False,
     help="Output file for trimmed bins (defaults to stdout)",
@@ -35,7 +39,7 @@ from metabintools.export.binset_exporter import header_and_bin_lines, write_line
 )
 def trim(
     binsfile: IO,
-    output: IO,
+    output: str,
     compress: bool = False,
 ):
     """Trim a BINS file by removing unreferenced contigs."""
@@ -47,14 +51,15 @@ def trim(
 
         logger.info("Trimming unreferenced contigs...")
         logger.info("Writing trimmed BINS file...")
-        write_lines(
-            output,
-            chain(
-                header_and_bin_lines(stream.program_lines, bins),
-                _referenced_contig_lines(stream, referenced),
-            ),
-            compress=compress,
-        )
+        with open_output(output) as out:
+            write_lines(
+                out,
+                chain(
+                    header_and_bin_lines(stream.program_lines, bins),
+                    _referenced_contig_lines(stream, referenced),
+                ),
+                compress=compress,
+            )
         logger.info("Trim operation completed successfully.")
 
     except BinsFormatError as e:
