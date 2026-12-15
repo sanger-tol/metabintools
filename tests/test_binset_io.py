@@ -1,19 +1,25 @@
 """Tests for streaming BINS file reads and sequence-less reads."""
 
 import io
-import json
 from contextlib import ExitStack
+from itertools import chain
 from pathlib import Path
 
 import click
 import pytest
 
+from metabintools.bins_format import BinsFormatError
 from metabintools.dataclasses.annotation import Annotation
 from metabintools.dataclasses.annotation_store import AnnotationStore
-from metabintools.dataclasses.binset import BinSet
+from metabintools.dataclasses.binset import BinSet, BinsStream
+from metabintools.dataclasses.contig import Contig
 from metabintools.dataclasses.sequence_store import SequenceStore
 from metabintools.enums import Frame, Strand
-from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.export.binset_exporter import (
+    BinSetExporter,
+    header_and_bin_lines,
+    write_lines,
+)
 from metabintools.operations.merge import MergeInput, merge_binsets
 
 TEST_DATA_DIR = Path(__file__).parent / "data"
@@ -26,11 +32,42 @@ def read_full(path: Path) -> BinSet:
         return BinSet.read_binsfile(f)
 
 
+def _payload(*lines: str) -> bytes:
+    """Build a BINS 1.0 file from data lines, after the @HD header."""
+    return "".join(f"{line}\n" for line in ["@HD\tVN:1.0", *lines]).encode()
+
+
+def _without_program_lines(binset: BinSet) -> BinSet:
+    return binset.model_copy(update={"program_lines": []})
+
+
+def _contig(contig_id: str) -> str:
+    return (
+        f"CONTIG\tid={contig_id}\theader={contig_id}\tsequence_length=4\tsequence=ACGT"
+    )
+
+
+def _annot(contig_id: str) -> str:
+    return (
+        f"ANNOT\tcontig={contig_id}\tseqname={contig_id}\tsource=test\tfeature=CDS"
+        "\tstart=1\tend=10\tstrand=+\tframe=0"
+    )
+
+
+_BIN = 'BIN\tid=b1\timport_name=b1.fa\tgroup=g\tcontigs=["c1"]'
+
+
 class TestReadBinsfile:
-    def test_plain_matches_full_json_parse(self):
-        raw = PLAIN_BINS.read_bytes()
-        expected = BinSet.model_validate_json(raw)
-        assert read_full(PLAIN_BINS) == expected
+    def test_plain_contents(self):
+        binset = read_full(PLAIN_BINS)
+        assert list(binset.contigs) == ["contig1", "contig2"]
+        assert binset.contigs["contig1"].sequence == "ACGTACGTACGT"
+        assert binset.contigs["contig1"].topology == "circular"
+        assert binset.contigs["contig1"].gc == 0.5
+        assert [bin.id for bin in binset.bins] == ["bin1", "bin2"]
+        assert binset.bins[0].contigs == ["contig1"]
+        assert binset.bins[0].statistics.n50 == 12
+        assert binset.bins[0].taxonomy.tax_phylum == "Bacillota"
 
     def test_zstd_matches_plain(self):
         assert read_full(ZSTD_BINS) == read_full(PLAIN_BINS)
@@ -60,51 +97,21 @@ class TestReadBinsfile:
         assert light.bins == full.bins
 
     def test_missing_sequence_raises_when_sequences_required(self):
-        payload = json.dumps(
-            {
-                "contigs": {
-                    "c1": {"id": "c1", "header": "c1", "sequence_length": 4},
-                },
-                "bins": None,
-            }
-        ).encode()
+        payload = _payload("CONTIG\tid=c1\theader=c1\tsequence_length=4")
         with pytest.raises(ValueError, match="c1"):
             BinSet.read_binsfile(io.BytesIO(payload))
 
-    def test_null_sequence_raises_when_sequences_required(self):
-        payload = json.dumps(
-            {
-                "contigs": {
-                    "c1": {
-                        "id": "c1",
-                        "header": "c1",
-                        "sequence": None,
-                        "sequence_length": 4,
-                    },
-                },
-                "bins": None,
-            }
-        ).encode()
-        with pytest.raises(ValueError, match="c1"):
+    def test_empty_sequence_raises_when_sequences_required(self):
+        payload = _payload("CONTIG\tid=c1\theader=c1\tsequence_length=4\tsequence=")
+        with pytest.raises(BinsFormatError, match="Line 2"):
             BinSet.read_binsfile(io.BytesIO(payload))
 
     def test_missing_sequence_allowed_when_sequences_not_required(self):
-        payload = json.dumps(
-            {
-                "contigs": {
-                    "c1": {
-                        "id": "c1",
-                        "header": "c1",
-                        "sequence_length": 4,
-                        "gc": 0.5,
-                    },
-                },
-                "bins": None,
-            }
-        ).encode()
+        payload = _payload("CONTIG\tid=c1\theader=c1\tsequence_length=4\tgc=0.5")
         binset = BinSet.read_binsfile(io.BytesIO(payload), include_sequences=False)
         assert binset.contigs["c1"].sequence is None
         assert binset.contigs["c1"].gc == 0.5
+        assert binset.bins is None
 
 
 class TestWriteReadRoundTrip:
@@ -115,7 +122,20 @@ class TestWriteReadRoundTrip:
         BinSetExporter(original).write_binsfile(buffer, compress=compress)
         buffer.seek(0)
 
-        assert BinSet.read_binsfile(buffer) == original
+        assert _without_program_lines(BinSet.read_binsfile(buffer)) == (
+            _without_program_lines(original)
+        )
+
+    def test_write_appends_program_line(self):
+        original = read_full(PLAIN_BINS)
+        buffer = io.BytesIO()
+        BinSetExporter(original).write_binsfile(buffer)
+        buffer.seek(0)
+
+        written = BinSet.read_binsfile(buffer).program_lines
+        assert written[:-1] == original.program_lines
+        assert written[-1].startswith("@PG\tID:metabintools-2\t")
+        assert "\tPP:metabintools-1\t" in written[-1]
 
 
 class TestExportFastaGuard:
@@ -156,33 +176,14 @@ class TestSequenceStore:
             BinSet.read_binsfile(f, sequence_store=store)
 
     def test_store_missing_sequence_raises(self):
-        payload = json.dumps(
-            {
-                "contigs": {
-                    "c1": {"id": "c1", "header": "c1", "sequence_length": 4},
-                },
-                "bins": None,
-            }
-        ).encode()
+        payload = _payload("CONTIG\tid=c1\theader=c1\tsequence_length=4")
         with SequenceStore() as store, pytest.raises(ValueError, match="c1"):
             BinSet.read_binsfile(
                 io.BytesIO(payload), include_sequences=False, sequence_store=store
             )
 
     def test_store_rejects_lowercase_sequence(self):
-        payload = json.dumps(
-            {
-                "contigs": {
-                    "c1": {
-                        "id": "c1",
-                        "header": "c1",
-                        "sequence": "acgt",
-                        "sequence_length": 4,
-                    },
-                },
-                "bins": None,
-            }
-        ).encode()
+        payload = _payload("CONTIG\tid=c1\theader=c1\tsequence_length=4\tsequence=acgt")
         with SequenceStore() as store, pytest.raises(ValueError, match="c1"):
             BinSet.read_binsfile(
                 io.BytesIO(payload), include_sequences=False, sequence_store=store
@@ -418,3 +419,203 @@ class TestMergeWithStores:
         binset = read_full(PLAIN_BINS)
         with SequenceStore() as store, pytest.raises(ValueError, match="out_sequences"):
             merge_binsets([MergeInput(binset, store)])
+
+
+class TestBinsFormat:
+    def test_json_is_rejected(self):
+        with pytest.raises(BinsFormatError, match="BINS 1.0"):
+            BinSet.read_binsfile(io.BytesIO(b'{"contigs": {}, "bins": null}'))
+
+    def test_missing_header_is_rejected(self):
+        with pytest.raises(BinsFormatError, match="BINS 1.0"):
+            BinSet.read_binsfile(io.BytesIO(f"{_contig('c1')}\n".encode()))
+
+    def test_wrong_version_is_rejected(self):
+        payload = b"@HD\tVN:2.0\n" + _contig("c1").encode() + b"\n"
+        with pytest.raises(BinsFormatError, match="2.0"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    def test_header_after_data_is_rejected(self):
+        payload = _payload(_contig("c1"), "@PG\tID:x")
+        with pytest.raises(BinsFormatError, match="Header lines must come before"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    def test_bin_after_contig_is_rejected(self):
+        payload = _payload(_contig("c1"), _BIN)
+        with pytest.raises(BinsFormatError, match="BIN lines must come before"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    def test_contig_after_annotation_is_rejected(self):
+        payload = _payload(_contig("c1"), _annot("c1"), _contig("c2"))
+        with pytest.raises(BinsFormatError, match="CONTIG lines must come before"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    @pytest.mark.parametrize(
+        "annotations",
+        [
+            [_annot("c2"), _annot("c1")],
+            [_annot("c1"), _annot("c2"), _annot("c1")],
+        ],
+        ids=["c2-then-c1", "c1-c2-c1"],
+    )
+    def test_annotations_must_be_grouped_in_contig_order(self, annotations):
+        payload = _payload(_contig("c1"), _contig("c2"), *annotations)
+        with pytest.raises(BinsFormatError, match="not grouped in CONTIG order"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    def test_annotation_for_unknown_contig_is_rejected(self):
+        payload = _payload(_contig("c1"), _annot("c9"))
+        with pytest.raises(BinsFormatError, match="unknown contig c9"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    def test_duplicate_contig_is_rejected(self):
+        payload = _payload(_contig("c1"), _contig("c1"))
+        with pytest.raises(BinsFormatError, match="Duplicate contig c1"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    def test_unknown_record_is_rejected(self):
+        payload = _payload("TRNA\tid=c1")
+        with pytest.raises(BinsFormatError, match="Unknown line type"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    def test_unknown_keys_are_ignored(self):
+        payload = _payload(_contig("c1") + "\tfuture=1")
+        binset = BinSet.read_binsfile(io.BytesIO(payload))
+        assert binset.contigs["c1"].sequence == "ACGT"
+
+    def test_contig_without_annotations_reads_as_none(self):
+        payload = _payload(_contig("c1"), _contig("c2"), _annot("c2"))
+        binset = BinSet.read_binsfile(io.BytesIO(payload))
+        assert binset.contigs["c1"].annotations is None
+        assert len(binset.contigs["c2"].annotations) == 1
+
+    def test_writer_rejects_tab_in_header(self):
+        binset = BinSet(
+            contigs={
+                "c1": Contig(
+                    id="c1", header="c1\tx", sequence_length=4, sequence="ACGT"
+                )
+            }
+        )
+        with pytest.raises(ValueError, match="tab or line break"):
+            BinSetExporter(binset).write_binsfile(io.BytesIO())
+
+    def test_duplicate_program_id_is_rejected(self):
+        payload = _payload("@PG\tID:metabintools-1", "@PG\tID:metabintools-1\tCL:x")
+        with pytest.raises(BinsFormatError, match="Duplicate @PG ID metabintools-1"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    @pytest.mark.parametrize("pp", ["metabintools-2", "metabintools-9"])
+    def test_program_pp_must_name_an_earlier_line(self, pp):
+        payload = _payload(f"@PG\tID:metabintools-1\tPP:{pp}", "@PG\tID:metabintools-2")
+        with pytest.raises(BinsFormatError, match=f"has PP {pp}"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+
+class TestMergeProgramLines:
+    def test_identical_program_lines_are_kept_once_in_order(self):
+        shared = "@PG\tID:metabintools-1\tPN:metabintools\tCL:metabintools import"
+        later = "@PG\tID:metabintools-2\tPP:metabintools-1\tCL:metabintools merge"
+        contig = Contig(id="c1", header="c1", sequence_length=4, sequence="ACGT")
+        first = BinSet(contigs={"c1": contig}, program_lines=[shared])
+        second = BinSet(
+            contigs={"c2": contig.model_copy(update={"id": "c2"})},
+            program_lines=[shared, later],
+        )
+
+        merged = merge_binsets([MergeInput(first), MergeInput(second)])
+        assert merged.program_lines == [shared, later]
+
+    def test_colliding_ids_are_renumbered_in_timestamp_order(self):
+        contig = Contig(id="c1", header="c1", sequence_length=4, sequence="ACGT")
+        later = "@PG\tID:metabintools-1\tDT:2026-01-02T00:00:00Z\tCL:later"
+        earlier = "@PG\tID:metabintools-1\tDT:2026-01-01T00:00:00Z\tCL:earlier"
+        first = BinSet(contigs={"c1": contig}, program_lines=[later])
+        second = BinSet(
+            contigs={"c2": contig.model_copy(update={"id": "c2"})},
+            program_lines=[earlier],
+        )
+
+        merged = merge_binsets([MergeInput(first), MergeInput(second)])
+        assert merged.program_lines == [
+            "@PG\tID:metabintools-1\tDT:2026-01-01T00:00:00Z\tCL:earlier",
+            "@PG\tID:metabintools-2\tDT:2026-01-02T00:00:00Z\tCL:later",
+        ]
+
+
+class TestContigOrder:
+    def test_longer_contig_after_shorter_is_rejected(self):
+        payload = _payload(
+            "CONTIG\tid=c1\theader=c1\tsequence_length=4\tsequence=ACGT",
+            "CONTIG\tid=c2\theader=c2\tsequence_length=8\tsequence=ACGTACGT",
+        )
+        with pytest.raises(BinsFormatError, match="contig c2 is longer"):
+            BinSet.read_binsfile(io.BytesIO(payload))
+
+    def test_equal_lengths_are_accepted(self):
+        payload = _payload(_contig("c1"), _contig("c2"))
+        binset = BinSet.read_binsfile(io.BytesIO(payload))
+        assert list(binset.contigs) == ["c1", "c2"]
+
+    def test_zero_bin_lines_read_as_none(self):
+        payload = _payload(_contig("c1"))
+        assert BinSet.read_binsfile(io.BytesIO(payload)).bins is None
+        assert BinsStream(io.BytesIO(payload)).bins is None
+
+
+class TestBinsStream:
+    def test_bins_and_program_lines_match_full_read(self):
+        full = read_full(PLAIN_BINS)
+        with open(PLAIN_BINS, "rb") as f:
+            stream = BinsStream(f)
+            assert stream.bins == full.bins
+            assert stream.program_lines == full.program_lines
+
+    def test_contig_lines_are_copied_unchanged(self):
+        with open(PLAIN_BINS, "rb") as f:
+            stream = BinsStream(f)
+            lines = list(stream.contig_lines())
+
+        expected = [
+            line
+            for line in PLAIN_BINS.read_text().splitlines()
+            if line.startswith(("CONTIG\t", "ANNOT\t"))
+        ]
+        assert [line for _, _, line in lines] == expected
+        assert [(record, owner) for record, owner, _ in lines] == [
+            ("CONTIG", "contig1"),
+            ("CONTIG", "contig2"),
+        ]
+
+    def test_malformed_contig_after_bins_is_not_parsed_at_construction(self):
+        payload = _payload(_BIN, "CONTIG\tbroken")
+        stream = BinsStream(io.BytesIO(payload))
+        assert [bin.id for bin in stream.bins] == ["b1"]
+        with pytest.raises(BinsFormatError, match="Line 3"):
+            list(stream.contig_lines())
+
+    def test_bin_after_contig_is_rejected(self):
+        stream = BinsStream(io.BytesIO(_payload(_contig("c1"), _BIN)))
+        with pytest.raises(BinsFormatError, match="BIN lines must come before"):
+            list(stream.contig_lines())
+
+    def test_missing_owner_is_rejected(self):
+        stream = BinsStream(io.BytesIO(_payload(_BIN, "CONTIG\theader=c1")))
+        with pytest.raises(BinsFormatError, match="missing id"):
+            list(stream.contig_lines())
+
+    def test_streamed_copy_round_trips_compressed(self):
+        expected = read_full(PLAIN_BINS)
+        buffer = io.BytesIO()
+        with open(PLAIN_BINS, "rb") as f:
+            stream = BinsStream(f)
+            lines = chain(
+                header_and_bin_lines(stream.program_lines, stream.bins),
+                (line for _, _, line in stream.contig_lines()),
+            )
+            write_lines(buffer, lines, compress=True)
+        buffer.seek(0)
+
+        result = BinSet.read_binsfile(buffer)
+        assert result.bins == expected.bins
+        assert result.contigs == expected.contigs

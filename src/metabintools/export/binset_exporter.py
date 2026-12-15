@@ -1,21 +1,71 @@
 import csv
+import sys
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from typing import IO
 
 import click
 import zstandard as zstd
 from loguru import logger
-from pydantic import TypeAdapter
 
+from metabintools.bins_format import (
+    format_annotation,
+    format_bin,
+    format_contig,
+    format_header,
+    format_program,
+)
+from metabintools.dataclasses.annotation import Annotation
 from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.bin import Bin
 from metabintools.dataclasses.contig import Contig
 from metabintools.dataclasses.sequence_store import SequenceStore
 
-_STR_ADAPTER = TypeAdapter(str)
-_CONTIG_ADAPTER = TypeAdapter(Contig)
-_BIN_ADAPTER = TypeAdapter(Bin)
+
+def write_lines(
+    file: IO,
+    lines: Iterable[str],
+    compress: bool = False,
+    level: int = 3,
+) -> None:
+    """
+    Write BINS lines to a binary stream, one line at a time, optionally compressing
+    them with zstd.
+
+    Args:
+        file: Binary output stream (file-like object)
+        lines: The lines to write, without trailing newlines
+        compress: Whether to compress the output
+        level: Compression level (default: 3)
+    """
+    sink = (
+        zstd.ZstdCompressor(level=level).stream_writer(file, closefd=False)
+        if compress
+        else nullcontext(file)
+    )
+    with sink as out:
+        for line in lines:
+            out.write(f"{line}\n".encode())
+
+    file.flush()
+
+
+def header_and_bin_lines(
+    program_lines: list[str], bins: list[Bin] | None
+) -> Iterator[str]:
+    """
+    Yield the header, `@PG` and BIN lines, which come before the CONTIG lines.
+
+    A new `@PG` line recording this program call is appended to the header.
+    """
+    yield format_header()
+    yield from program_lines
+    yield format_program(program_lines, sys.argv)
+
+    for bin in bins or []:
+        yield format_bin(bin)
 
 
 class BinSetExporter:
@@ -31,55 +81,39 @@ class BinSetExporter:
 
     def write_binsfile(self, file: IO, compress: bool = False, level: int = 3):
         """
-        Write the BinSet to a binary stream, optionally compressing it with zstd.
+        Write the BinSet to a binary stream in BINS 1.0 format, optionally compressing
+        it with zstd.
 
-        The JSON is streamed one contig or bin at a time, so the full document is
-        never held in memory.
+        The file is streamed one line at a time, so the full file is never held in
+        memory. A new `@PG` line recording this call is appended to the header.
 
         Args:
             file: Binary output stream (file-like object)
             compress: Whether to compress the output
             level: Compression level (default: 3)
         """
-        if compress:
-            cctx = zstd.ZstdCompressor(level=level)
-            with cctx.stream_writer(file, closefd=False) as writer:
-                self._write_json(writer)
-        else:
-            self._write_json(file)
+        write_lines(file, self._lines(), compress=compress, level=level)
 
-        file.flush()
+    def _lines(self) -> Iterator[str]:
+        yield from header_and_bin_lines(self.binset.program_lines, self.binset.bins)
 
-    def _write_json(self, out: IO):
-        out.write(b'{"contigs":{')
-        for i, (contig_id, contig) in enumerate(self.binset.contigs.items()):
-            if i:
-                out.write(b",")
-            out.write(_STR_ADAPTER.dump_json(contig_id))
-            out.write(b":")
-            contig = self._with_stored_data(contig_id, contig)
-            out.write(_CONTIG_ADAPTER.dump_json(contig))
-        out.write(b'},"bins":')
+        for contig_id, contig in self.binset.contigs.items():
+            sequence = (
+                contig.sequence
+                if self.sequences is None
+                else self.sequences.read(contig_id)
+            )
+            yield format_contig(contig_id, contig, sequence)
 
-        if self.binset.bins is None:
-            out.write(b"null")
-        else:
-            out.write(b"[")
-            for i, bin in enumerate(self.binset.bins):
-                if i:
-                    out.write(b",")
-                out.write(_BIN_ADAPTER.dump_json(bin))
-            out.write(b"]")
-        out.write(b"}")
+        for contig_id, contig in self.binset.contigs.items():
+            for annotation in self._annotations(contig_id, contig) or []:
+                yield format_annotation(contig_id, annotation)
 
-    def _with_stored_data(self, contig_id: str, contig: Contig) -> Contig:
-        """Return the contig with its sequence and annotations read from the stores."""
-        update = {}
-        if self.sequences is not None:
-            update["sequence"] = self.sequences.read(contig_id)
-        if self.annotations is not None:
-            update["annotations"] = self.annotations.read_annotations(contig_id)
-        return contig.model_copy(update=update) if update else contig
+    def _annotations(self, contig_id: str, contig: Contig) -> list[Annotation] | None:
+        """Return the contig's annotations, read from the store if one is given."""
+        if self.annotations is None:
+            return contig.annotations
+        return self.annotations.read_annotations(contig_id)
 
     def export_fasta(
         self,
@@ -156,59 +190,6 @@ class BinSetExporter:
                 annotations=self.annotations,
             )
 
-    def export_contig2bin(self, path: Path, group: str | None):
-        """
-        Export a contig-to-bin mapping file in DAS_Tool format.
-
-        Args:
-            path: Path to save the contig-to-bin mapping
-        """
-        if self.binset.bins is None:
-            logger.error("No bins to export.")
-            raise click.ClickException("No bins to export.")
-
-        with open(path, "w") as f:
-            for bin in self.binset.bins:
-                if group is None or group == bin.group:
-                    contigs = bin.contigs
-                    f.writelines(f"{contig}\t{bin.id}\n" for contig in contigs)
-
-    def summarise_bins(
-        self,
-        include_statistics: bool = True,
-        include_taxonomy: bool = True,
-    ) -> list[dict[str, str | int | float | None]]:
-        """
-        Flatten the bins in the BinSet into a list of dictionaries.
-
-        Args:
-            include_statistics: Whether to include statistics in the output.
-            include_taxonomy: Whether to include taxonomy in the output.
-
-        Returns:
-            A dictionary summarising the bins
-        """
-        out_list = []
-        if self.binset.bins is None:
-            return out_list
-        for bin in self.binset.bins:
-            bin_dict = bin.model_dump(exclude={"statistics", "taxonomy", "contigs"})
-
-            if include_statistics:
-                if bin.statistics is not None:
-                    bin_dict.update(bin.statistics.model_dump(exclude_none=False))
-                else:
-                    logger.warning(f"Bin {bin.id} has no statistics.")
-            if include_taxonomy:
-                if bin.taxonomy is not None:
-                    bin_dict.update(bin.taxonomy.model_dump(exclude_none=False))
-                else:
-                    logger.debug(f"Bin {bin.id} has no taxonomy.")
-
-            out_list.append(bin_dict)
-
-        return out_list
-
     def summarise_contigs(
         self,
     ) -> list[dict[str, str | int | float | None]]:
@@ -244,85 +225,152 @@ class BinSetExporter:
             writer.writeheader()
             writer.writerows(summarised)
 
-    def write_bin_summary_tsv(
-        self,
-        output_path: Path,
-        include_statistics: bool = True,
-        include_taxonomy: bool = True,
-    ) -> None:
-        """
-        Write a TSV file from the summarised bins.
 
-        Args:
-            output_path: Path to write the TSV file to.
-            include_statistics: Whether to include statistics in the output.
-            include_taxonomy: Whether to include taxonomy in the output.
-        """
+def export_contig2bin(
+    bins: list[Bin] | None,
+    path: Path,
+    group: str | None,
+):
+    """
+    Export a contig-to-bin mapping file in DAS_Tool format.
 
-        summarised = self.summarise_bins(
-            include_statistics=include_statistics,
-            include_taxonomy=include_taxonomy,
-        )
+    Args:
+        bins: The bins to export, or None if the file has no bins
+        path: Path to save the contig-to-bin mapping
+        group: Only write bins from this group, or all bins if None
+    """
+    if bins is None:
+        logger.error("No bins to export.")
+        raise click.ClickException("No bins to export.")
 
-        if not summarised:
-            logger.warning("No bins to write.")
-            return
+    with open(path, "w") as f:
+        for bin in bins:
+            if group is None or group == bin.group:
+                contigs = bin.contigs
+                f.writelines(f"{contig}\t{bin.id}\n" for contig in contigs)
 
-        # Collect all unique fieldnames from all bins
-        all_fieldnames = []
-        seen = set()
-        for row in summarised:
-            for key in row:
-                if row[key] is None:
-                    row[key] = ""
-                if key not in seen:
-                    all_fieldnames.append(key)
-                    seen.add(key)
 
-        with open(output_path, "w", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=all_fieldnames, delimiter="\t")
-            writer.writeheader()
-            writer.writerows(summarised)
+def summarise_bins(
+    bins: list[Bin] | None,
+    include_statistics: bool = True,
+    include_taxonomy: bool = True,
+) -> list[dict[str, str | int | float | None]]:
+    """
+    Flatten bins into a list of dictionaries.
 
-        logger.info(f"Wrote summary to {output_path}")
+    Args:
+        bins: The bins to summarise, or None if the file has no bins
+        include_statistics: Whether to include statistics in the output.
+        include_taxonomy: Whether to include taxonomy in the output.
 
-    def write_group_summary_tsv(
-        self,
-        output_path: Path,
-    ) -> None:
-        """
-        Write a TSV file summarising bins at the group level.
+    Returns:
+        A dictionary summarising the bins
+    """
+    out_list = []
+    if bins is None:
+        return out_list
+    for bin in bins:
+        bin_dict = bin.model_dump(exclude={"statistics", "taxonomy", "contigs"})
 
-        Args:
-            output_path: Path to write the TSV file to.
-        """
-        summaries = self.summarise_bins(include_statistics=True, include_taxonomy=False)
-        out_dict = {}
+        if include_statistics:
+            if bin.statistics is not None:
+                bin_dict.update(bin.statistics.model_dump(exclude_none=False))
+            else:
+                logger.warning(f"Bin {bin.id} has no statistics.")
+        if include_taxonomy:
+            if bin.taxonomy is not None:
+                bin_dict.update(bin.taxonomy.model_dump(exclude_none=False))
+            else:
+                logger.debug(f"Bin {bin.id} has no taxonomy.")
 
-        for summary in summaries:
-            group = summary["group"]
-            mimag = summary["mimag"]
+        out_list.append(bin_dict)
 
-            if out_dict.get(group) is None:
-                out_dict[group] = {
-                    "total": 0,
-                    "high": 0,
-                    "medium": 0,
-                    "low": 0,
-                    "unknown": 0,
-                }
+    return out_list
 
-            out_dict[group]["total"] += 1
 
-            mimag_key = str(mimag) if mimag is not None else "unknown"
-            if mimag_key in out_dict[group]:
-                out_dict[group][mimag_key] += 1
+def write_bin_summary_tsv(
+    bins: list[Bin] | None,
+    output_path: Path,
+    include_statistics: bool = True,
+    include_taxonomy: bool = True,
+) -> None:
+    """
+    Write a TSV file from the summarised bins.
 
-        # Write to TSV
-        fieldnames = ["group", "total", "high", "medium", "low", "unknown"]
-        with open(output_path, "w", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter="\t")
-            writer.writeheader()
-            for group, counts in out_dict.items():
-                row = {"group": group, **counts}
-                writer.writerow(row)
+    Args:
+        bins: The bins to write, or None if the file has no bins
+        output_path: Path to write the TSV file to.
+        include_statistics: Whether to include statistics in the output.
+        include_taxonomy: Whether to include taxonomy in the output.
+    """
+
+    summarised = summarise_bins(
+        bins,
+        include_statistics=include_statistics,
+        include_taxonomy=include_taxonomy,
+    )
+
+    if not summarised:
+        logger.warning("No bins to write.")
+        return
+
+    # Collect all unique fieldnames from all bins
+    all_fieldnames = []
+    seen = set()
+    for row in summarised:
+        for key in row:
+            if row[key] is None:
+                row[key] = ""
+            if key not in seen:
+                all_fieldnames.append(key)
+                seen.add(key)
+
+    with open(output_path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=all_fieldnames, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(summarised)
+
+    logger.info(f"Wrote summary to {output_path}")
+
+
+def write_group_summary_tsv(
+    bins: list[Bin] | None,
+    output_path: Path,
+) -> None:
+    """
+    Write a TSV file summarising bins at the group level.
+
+    Args:
+        bins: The bins to summarise, or None if the file has no bins
+        output_path: Path to write the TSV file to.
+    """
+    summaries = summarise_bins(bins, include_statistics=True, include_taxonomy=False)
+    out_dict = {}
+
+    for summary in summaries:
+        group = summary["group"]
+        mimag = summary["mimag"]
+
+        if out_dict.get(group) is None:
+            out_dict[group] = {
+                "total": 0,
+                "high": 0,
+                "medium": 0,
+                "low": 0,
+                "unknown": 0,
+            }
+
+        out_dict[group]["total"] += 1
+
+        mimag_key = str(mimag) if mimag is not None else "unknown"
+        if mimag_key in out_dict[group]:
+            out_dict[group][mimag_key] += 1
+
+    # Write to TSV
+    fieldnames = ["group", "total", "high", "medium", "low", "unknown"]
+    with open(output_path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter="\t")
+        writer.writeheader()
+        for group, counts in out_dict.items():
+            row = {"group": group, **counts}
+            writer.writerow(row)

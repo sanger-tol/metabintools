@@ -4,8 +4,9 @@ from typing import IO
 import click
 from loguru import logger
 
-from metabintools.dataclasses.binset import BinSet
-from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.bins_format import BinsFormatError
+from metabintools.dataclasses.binset import BinsStream
+from metabintools.export.binset_exporter import write_bin_summary_tsv
 
 
 @click.command("bins")
@@ -44,14 +45,13 @@ def summarise_bins(
     """Write a summary of the bins in the BINS file to the output."""
     try:
         logger.info("Reading BINS file(s)...")
-        binset = BinSet.read_binsfile(
-            binsfile, include_sequences=False, include_annotations=False
-        )
+        bins = BinsStream(binsfile).bins
 
         output_path = Path(output)
         logger.info(f"Writing bin summary to {output_path}")
 
-        BinSetExporter(binset).write_bin_summary_tsv(
+        write_bin_summary_tsv(
+            bins,
             output_path=output_path,
             include_statistics=include_statistics,
             include_taxonomy=include_taxonomy,
@@ -61,6 +61,9 @@ def summarise_bins(
 
     except click.ClickException:
         raise
+    except BinsFormatError as e:
+        logger.error(f"Invalid BINS file: {e}")
+        raise click.ClickException(f"Invalid BINS file: {e}")
     except OSError as e:
         logger.error(f"File I/O error: {e}")
         raise click.ClickException(f"File I/O error: {e}")

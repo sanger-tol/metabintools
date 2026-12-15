@@ -3,6 +3,13 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- **Breaking:** BINS files are now written in BINS 1.0, a zstd-compressed tab-separated format with `@HD`, `@PG`, `BIN`, `CONTIG` and `ANNOT` lines, read and written one line at a time. The JSON format is no longer read or written, so existing `.bins` files must be regenerated from their source data. See `docs/file_format.rst`.
+- Each program call that writes a BINS file appends an `@PG` header line recording the command line. Merged files keep the `@PG` lines of their inputs, renumbered in timestamp order.
+- The `ijson` dependency has been removed.
+- `view`, `rename` and `trim` copy the `CONTIG` and `ANNOT` lines through without building contig or annotation objects. The `summarise bins`, `summarise groups` and `export contig2bin` commands stop reading at the first `CONTIG` line. `trim` still checks that every referenced contig is present, and `view`, `rename` and `summarise` do not check the contents of `CONTIG` and `ANNOT` lines.
+
 ## [[0.7.1](https://github.com/sanger-tol/metabintools/releases/tag/0.7.1)] - [2026-12-15]
 
 - `import taxonomy --tool gtdbtk_ncbi` now accepts `Unclassified` in the `Majority vote NCBI classification` column and stores those bins as `unknown`, instead of failing validation. GTDB-Tk and manual taxonomy files are unchanged.

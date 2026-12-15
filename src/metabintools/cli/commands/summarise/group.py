@@ -4,8 +4,9 @@ from typing import IO
 import click
 from loguru import logger
 
-from metabintools.dataclasses.binset import BinSet
-from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.bins_format import BinsFormatError
+from metabintools.dataclasses.binset import BinsStream
+from metabintools.export.binset_exporter import write_group_summary_tsv
 
 
 @click.command("groups")
@@ -32,19 +33,20 @@ def summarise_groups(
     """
     try:
         logger.info("Reading BINS file(s)...")
-        binset = BinSet.read_binsfile(binsfile, include_sequences=False)
+        bins = BinsStream(binsfile).bins
 
         output_path = Path(output)
         logger.info(f"Writing bin summary to {output_path}")
 
-        BinSetExporter(binset).write_group_summary_tsv(
-            output_path=output_path,
-        )
+        write_group_summary_tsv(bins, output_path=output_path)
 
         logger.info("Group summary completed successfully.")
 
     except click.ClickException:
         raise
+    except BinsFormatError as e:
+        logger.error(f"Invalid BINS file: {e}")
+        raise click.ClickException(f"Invalid BINS file: {e}")
     except OSError as e:
         logger.error(f"File I/O error: {e}")
         raise click.ClickException(f"File I/O error: {e}")

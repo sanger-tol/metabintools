@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import click
 from loguru import logger
 
+from metabintools.bins_format import merge_program_lines
 from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
 from metabintools.dataclasses.contig import Contig
@@ -93,11 +94,10 @@ def merge_binsets(
                 update["sequence"] = None
             if out_annotations is not None:
                 if merge_input.annotations is None:
-                    out_annotations.add_annotations(contig_id, contig.annotations)
+                    annotations = contig.annotations
                 else:
-                    out_annotations.add(
-                        contig_id, merge_input.annotations.read(contig_id)
-                    )
+                    annotations = merge_input.annotations.read_annotations(contig_id)
+                out_annotations.add_annotations(contig_id, annotations)
                 if contig.annotations is not None:
                     update["annotations"] = None
             if update:
@@ -115,4 +115,9 @@ def merge_binsets(
                 logger.debug(f"Adding bin {bin.id}")
                 out_bins[bin.id] = bin
 
-    return BinSet(contigs=out_contigs, bins=list(out_bins.values()))._sort_all()
+    program_lines = merge_program_lines([i.binset.program_lines for i in inputs])
+    return BinSet(
+        contigs=out_contigs,
+        bins=list(out_bins.values()),
+        program_lines=program_lines,
+    )._sort_all()

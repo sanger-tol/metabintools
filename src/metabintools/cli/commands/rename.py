@@ -1,13 +1,13 @@
-from contextlib import ExitStack
+from itertools import chain
 from typing import IO
 
 import click
 from loguru import logger
 
-from metabintools.dataclasses.annotation_store import AnnotationStore
-from metabintools.dataclasses.binset import BinSet
-from metabintools.dataclasses.sequence_store import SequenceStore
-from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.bins_format import BinsFormatError
+from metabintools.dataclasses.binset import BinsStream, sort_bins
+from metabintools.export.binset_exporter import header_and_bin_lines, write_lines
+from metabintools.operations.rename import rename_bins as apply_rename_bins
 from metabintools.query.query_parser import get_available_fields
 
 
@@ -62,26 +62,28 @@ def rename_bins(
                 click.echo(f"  {field:20} - {description}")
             return
 
-        with ExitStack() as stack:
-            logger.info(f"Reading BINSfile from {binsfile.name}...")
-            sequences = stack.enter_context(SequenceStore())
-            annotations = stack.enter_context(AnnotationStore())
-            binset = BinSet.read_binsfile(
-                binsfile,
-                include_sequences=False,
-                sequence_store=sequences,
-                annotation_store=annotations,
-            )
+        logger.info(f"Reading BINSfile from {binsfile.name}...")
+        stream = BinsStream(binsfile)
+        bins = stream.bins
 
+        if bins is None:
+            logger.warning("No bins to rename!")
+        else:
             logger.info(f"Renaming bins with template: {bin_name}")
-            renamed_binset = binset.rename_bins(bin_name)
+            bins = sort_bins(apply_rename_bins(bins, bin_name))
 
-            logger.info("Writing renamed BINS file...")
-            BinSetExporter(
-                renamed_binset, sequences=sequences, annotations=annotations
-            ).write_binsfile(output, compress=compress)
+        logger.info("Writing renamed BINS file...")
+        contig_lines = (line for _, _, line in stream.contig_lines())
+        write_lines(
+            output,
+            chain(header_and_bin_lines(stream.program_lines, bins), contig_lines),
+            compress=compress,
+        )
         logger.info("Rename operation completed successfully.")
 
+    except BinsFormatError as e:
+        logger.error(f"Invalid BINS file: {e}")
+        raise click.ClickException(f"Invalid BINS file: {e}")
     except OSError as e:
         logger.error(f"File I/O error: {e}")
         raise click.ClickException(f"File I/O error: {e}")

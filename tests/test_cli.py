@@ -125,8 +125,9 @@ class TestImportCommands:
         """Test importing to stdout."""
         result = cli_runner.invoke(cli, ["import", "asm", str(assembly_file)])
         assert result.exit_code == 0
-        # Output should be JSON (starts with {)
-        assert result.output.startswith("{") or b"{" in result.output_bytes
+        # Output should be BINS 1.0 lines, mixed with log lines on the same stream
+        assert "@HD\tVN:1.0\n" in result.output
+        assert "CONTIG\tid=" in result.output
 
     def test_import_binset(self, cli_runner, test_binset_file, bin_files, tmp_path):
         """Test importing bins into a binset."""
@@ -868,3 +869,93 @@ class TestImportCoverageCommand:
             ],
         )
         assert result.exit_code != 0
+
+
+_C1 = "CONTIG\tid=c1\theader=c1\tsequence_length=8\tsequence=ACGTACGT"
+_C2 = "CONTIG\tid=c2\theader=c2\tsequence_length=6\tsequence=ACGTAC"
+_C3 = "CONTIG\tid=c3\theader=c3\tsequence_length=4\tsequence=ACGT"
+_BIN_C1_C3 = 'BIN\tid=b1\timport_name=b1.fa\tgroup=g\tcontigs=["c1","c3"]'
+
+
+def _annot(contig_id: str) -> str:
+    return (
+        f"ANNOT\tcontig={contig_id}\tseqname={contig_id}\tsource=test\tfeature=CDS"
+        "\tstart=1\tend=10\tstrand=+\tframe=0"
+    )
+
+
+def _bins_file(tmp_path: Path, *lines: str) -> Path:
+    path = tmp_path / "input.bins"
+    path.write_text("".join(f"{line}\n" for line in ["@HD\tVN:1.0", *lines]))
+    return path
+
+
+def _lines_with_prefix(path: Path, prefixes: tuple[str, ...]) -> list[str]:
+    return [line for line in path.read_text().splitlines() if line.startswith(prefixes)]
+
+
+class TestStreamingCommands:
+    """Bin-only and contig-filtering commands read the file in a single pass."""
+
+    def test_trim_drops_unreferenced_contigs_and_annotations(
+        self, cli_runner, tmp_path
+    ):
+        src = _bins_file(
+            tmp_path,
+            _BIN_C1_C3,
+            _C1,
+            _C2,
+            _C3,
+            _annot("c1"),
+            _annot("c2"),
+            _annot("c3"),
+        )
+        out = tmp_path / "trimmed.bins"
+        result = cli_runner.invoke(cli, ["trim", str(src), "-o", str(out)])
+
+        assert result.exit_code == 0, result.output
+        assert _lines_with_prefix(out, ("CONTIG",)) == [_C1, _C3]
+        assert _lines_with_prefix(out, ("ANNOT",)) == [_annot("c1"), _annot("c3")]
+        assert _lines_with_prefix(out, ("BIN",)) == [_BIN_C1_C3]
+
+    def test_trim_errors_when_referenced_contig_is_missing(self, cli_runner, tmp_path):
+        src = _bins_file(tmp_path, _BIN_C1_C3, _C1)
+        out = tmp_path / "trimmed.bins"
+        result = cli_runner.invoke(cli, ["trim", str(src), "-o", str(out)])
+
+        assert result.exit_code != 0
+        assert "no CONTIG line: c3" in result.output
+
+    @pytest.mark.parametrize("command", [["view"], ["rename", "-n", "bin_{group}"]])
+    def test_contig_and_annot_lines_are_copied_unchanged(
+        self, cli_runner, tmp_path, command
+    ):
+        src = _bins_file(
+            tmp_path, _BIN_C1_C3, _C1, _C2, _C3, _annot("c1"), _annot("c3")
+        )
+        out = tmp_path / "out.bins"
+        result = cli_runner.invoke(cli, [*command, str(src), "-o", str(out)])
+
+        assert result.exit_code == 0, result.output
+        prefixes = ("CONTIG", "ANNOT")
+        assert _lines_with_prefix(out, prefixes) == _lines_with_prefix(src, prefixes)
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            ["summarise", "bins"],
+            ["summarise", "groups"],
+            ["export", "contig2bin"],
+        ],
+    )
+    def test_bin_only_commands_ignore_contig_section_after_first_contig(
+        self, cli_runner, tmp_path, command
+    ):
+        # summarise groups needs statistics on every bin (pre-existing limitation).
+        bin_with_stats = f"{_BIN_C1_C3}\tcompleteness=0.99"
+        src = _bins_file(tmp_path, bin_with_stats, "CONTIG\tbroken", "not a record")
+        out = tmp_path / "out.tsv"
+        result = cli_runner.invoke(cli, [*command, str(src), "-o", str(out)])
+
+        assert result.exit_code == 0, result.output
+        assert out.read_text()

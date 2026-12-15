@@ -4,8 +4,9 @@ from typing import IO
 import click
 from loguru import logger
 
-from metabintools.dataclasses.binset import BinSet
-from metabintools.export.binset_exporter import BinSetExporter
+from metabintools.bins_format import BinsFormatError
+from metabintools.dataclasses.binset import BinsStream
+from metabintools.export.binset_exporter import export_contig2bin
 
 
 @click.command("contig2bin")
@@ -39,20 +40,20 @@ def contig2bin(
     """Write stored bin annotations to a set of GFF files."""
     try:
         logger.info(f"Reading BINS file from {binsfile.name}...")
-        binset = BinSet.read_binsfile(binsfile)
+        bins = BinsStream(binsfile).bins
 
         output_path = Path(output)
         logger.info(f"Writing contig2bin mapping to {output_path}")
 
-        BinSetExporter(binset).export_contig2bin(
-            path=output_path,
-            group=group,
-        )
+        export_contig2bin(bins, path=output_path, group=group)
 
         logger.info("Contig2bin export completed successfully.")
 
     except click.ClickException:
         raise
+    except BinsFormatError as e:
+        logger.error(f"Invalid BINS file: {e}")
+        raise click.ClickException(f"Invalid BINS file: {e}")
     except OSError as e:
         logger.error(f"File I/O error: {e}")
         raise click.ClickException(f"File I/O error: {e}")
