@@ -191,7 +191,7 @@ class _BinsFileReader:
             raise ValueError(f"Contig {contig_id} has no sequence.")
 
         if self.sequence_store is not None and sequence is not None:
-            self.sequence_store.add(contig_id, sequence)
+            self.sequence_store.add_sequence(contig_id, sequence)
 
         # Built with the sequence so gc is computed from it, then dropped if unwanted.
         contig = contig_from_fields(fields, sequence)

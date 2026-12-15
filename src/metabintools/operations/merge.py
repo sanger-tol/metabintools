@@ -86,7 +86,7 @@ def merge_binsets(
                 sequence = _sequence_of(contig_id, contig, merge_input.sequences)
                 if sequence is None:
                     raise ValueError(f"Contig {contig_id} has no sequence.")
-                out_sequences.add(contig_id, sequence)
+                out_sequences.add_sequence(contig_id, sequence)
 
             logger.debug(f"Adding contig {contig_id}")
             update: dict[str, None] = {}

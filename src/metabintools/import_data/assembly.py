@@ -57,7 +57,7 @@ def parse_assembly_fasta(
             topology=topology,
         )
         if sequences is not None:
-            sequences.add(id, sequence)
+            sequences.add_sequence(id, sequence)
             contig = contig.model_copy(update={"sequence": None})
         contigs[id] = contig
 
