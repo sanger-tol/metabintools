@@ -78,7 +78,7 @@ class BinTaxonomy(BaseModel):
         during import rather than on construction, which also happens when reading
         BINS files.
         """
-        if self.tax_source == "ncbi":
+        if self.tax_source == "ncbi" and self.tax_classification != "unknown":
             try:
                 taxon_name = EnaSubmittableTaxonomy().ena_suggest_lineage_taxid(
                     lineage=self.tax_classification

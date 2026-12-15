@@ -124,6 +124,23 @@ def test_reading_bin_taxonomy_does_not_query_ena(fake_ena):
     assert not fake_ena["requested"]
 
 
+def test_unknown_ncbi_taxonomy_is_not_looked_up(monkeypatch):
+    lookups = []
+
+    def record_lookup(self, lineage):
+        lookups.append(lineage)
+        raise ValueError("should not be called")
+
+    monkeypatch.setattr(
+        EnaSubmittableTaxonomy, "ena_suggest_lineage_taxid", record_lookup
+    )
+    taxonomy = BinTaxonomy(tax_source="ncbi", tax_classification="unknown")
+
+    taxonomy.lookup_submittable_taxon()
+
+    assert lookups == []
+
+
 def test_ncbi_taxonomy_import_looks_up_submittable_taxon(fake_ena, tmp_path):
     path = tmp_path / "gtdbtk_ncbi.tsv"
     path.write_text(
