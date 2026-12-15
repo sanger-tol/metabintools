@@ -197,37 +197,39 @@ Generate summary reports:
 
 ## File Format
 
-A `.bins` file is a zstd-compressed (or uncompressed) JSON document containing:
+A `.bins` file is a tab-separated text file in the BINS 1.0 format. It is either plain text or zstd-compressed (`.bins.zstd`), and readers detect the compression automatically. Each line is one record, and the file is read and written one line at a time.
 
-```json
-{
-  "contigs": {
-    "contig_id": {
-      "id": "contig_id",
-      "sequence": "ACGTACGT...",
-      "sequence_length": 1234,
-      "annotations": [...],
-      "coverage": 15.5,
-      "topology": "circular"
-    }
-  },
-  "bins": [
-    {
-      "id": "bin.1",
-      "group": "metabat",
-      "contigs": ["contig_1", "contig_2"],
-      "statistics": {
-        "completeness": 0.95,
-        "contamination": 0.02,
-        "length": 2500000
-      },
-      "taxonomy": {
-        "classification": "k__Bacteria;p__Proteobacteria;..."
-      }
-    }
-  ]
-}
+The file has four sections. They must appear in this order and must not be mixed:
+
+1. Header lines (`@HD` and `@PG`): the format version, and one `@PG` line for each program call that wrote the file
+2. `BIN` lines: one per bin
+3. `CONTIG` lines: one per contig, with its sequence and metadata
+4. `ANNOT` lines: one per annotation, grouped by contig in the same order as the `CONTIG` lines
+
+```text
+@HD	VN:1.0
+@PG	ID:metabintools-1	PN:metabintools	VN:0.7.1	DT:2026-12-15T10:00:00Z	CL:metabintools view project.bins
+BIN	id=bin.1	import_name=bin1.fa	group=metabat	contigs=["contig_1","contig_2"]	completeness=95.0	mimag=high
+CONTIG	id=contig_1	header=contig_1	sequence_length=8	topology=circular	sequence=ACGTACGT
+CONTIG	id=contig_2	header=contig_2	sequence_length=4	sequence=ACGT
+ANNOT	contig=contig_1	seqname=contig_1	source=Prodigal	feature=CDS	start=1	end=8	strand=+	frame=0
 ```
+
+Each data line starts with its record type, followed by `key=value` fields separated by tabs. Some points to note:
+
+- The `@HD` line must come first. Files with a different version are rejected, so JSON `.bins` files from earlier versions must be regenerated from their source data.
+- Each program call that writes a file appends a `@PG` line. Merging files renumbers these lines in timestamp order.
+- `CONTIG` lines are sorted by `sequence_length`, longest first.
+- Tabs and line breaks cannot appear in any value. Lists and objects, such as `contigs` and `attributes`, are stored as JSON in a single field.
+- Because all `BIN` lines come before the `CONTIG` lines, commands that only need the bins can stop reading at the first `CONTIG` line.
+
+| Record   | Mandatory fields                                                            | Optional fields                                                                                    |
+| -------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `BIN`    | `id`, `import_name`, `group`, `contigs`                                     | Statistics (`length`, `completeness`, `mimag`, ...) and taxonomy (`tax_source`, `tax_phylum`, ...) |
+| `CONTIG` | `id`, `header`, `sequence_length`                                           | `sequence`, `topology`, `coverage`, `gc`                                                           |
+| `ANNOT`  | `contig`, `seqname`, `source`, `feature`, `start`, `end`, `strand`, `frame` | `score`, `attributes`                                                                              |
+
+See [`docs/file_format.rst`](docs/file_format.rst) for the full specification, including every statistics and taxonomy key.
 
 ## Examples
 
