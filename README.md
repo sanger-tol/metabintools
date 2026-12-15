@@ -55,7 +55,7 @@ metabintools import taxonomy binset.bins gtdbtk.tsv --tool gtdbtk -o binset.bins
 ### 6. Filter high-quality bins
 
 ```bash
-metabintools view binset.bins 'completeness >= 0.9 and contamination <= 0.05' -o hq.bins
+metabintools view binset.bins 'completeness >= 90 and contamination <= 5' -o hq.bins
 ```
 
 or, if the required data for MiMAG calls is present (completeness, contamination, tRNAs, rRNAs):
@@ -76,15 +76,15 @@ The real power of metabintools is composability via piping:
 
 ```bash
 # Filter and export in one pipeline
-metabintools view binset.bins 'group == "metabat" and completeness >= 0.8' -z | \
+metabintools view binset.bins 'group == "metabat" and completeness >= 80' -z | \
   metabintools export fasta -o filtered_bins/
 
 # Merge multiple binsets and filter
 metabintools merge set1.bins.zstd set2.bins.zstd -z | \
-  metabintools view - 'contamination <= 0.1' -o merged_hq.bins.zstd
+  metabintools view - 'contamination <= 10' -o merged_hq.bins.zstd
 
 # Extract high-quality archaeal bins
-metabintools view binset.bins 'tax_kingdom == "Archaea" and completeness >= 0.85' -o archaea_hq.bins
+metabintools view binset.bins 'tax_kingdom == "Archaea" and completeness >= 85' -o archaea_hq.bins
 ```
 
 ## Filter Query Guide
@@ -93,18 +93,18 @@ The `view` command uses simple Python-like syntax:
 
 ```bash
 # Basic comparisons
-metabintools view input.bins 'completeness >= 0.9' -o output.bins
+metabintools view input.bins 'completeness >= 90' -o output.bins
 metabintools view input.bins 'length > 1000000' -o output.bins
 
 # Logical operators
-metabintools view input.bins 'completeness >= 0.9 and contamination <= 0.05' -o output.bins
+metabintools view input.bins 'completeness >= 90 and contamination <= 5' -o output.bins
 metabintools view input.bins 'group == "vamb" or group == "metabat"' -o output.bins
 
 # Taxonomy filtering
 metabintools view input.bins 'tax_phylum == "Bacteroidetes"' -o output.bins
 
 # Complex queries
-metabintools view input.bins 'group == "archaea" and completeness >= 0.8 and contamination <= 0.1' -o output.bins
+metabintools view input.bins 'group == "archaea" and completeness >= 80 and contamination <= 10' -o output.bins
 ```
 
 ### Available Filter Fields
@@ -149,8 +149,8 @@ metabintools view input.bins.zstd -o input.bins  # decompress
 or
 
 ```bash
-metabintools view input.bins 'completeness >= 0.9' -o output.bins
-metabintools view input.bins 'completeness >= 0.9' -z -o output.bins.zstd  # compressed
+metabintools view input.bins 'completeness >= 90' -o output.bins
+metabintools view input.bins 'completeness >= 90' -z -o output.bins.zstd  # compressed
 metabintools view --list-fields  # Show all available filter fields
 ```
 
@@ -249,7 +249,7 @@ metabintools import quality project.bins checkm_results.tsv --tool checkm -o pro
 metabintools import taxonomy project.bins gtdbtk.tsv --tool gtdbtk -o project.bins
 
 # Filter to high-quality bins
-metabintools view project.bins 'completeness >= 0.9 and contamination <= 0.05' \
+metabintools view project.bins 'completeness >= 90 and contamination <= 5' \
   -o high_quality.bins
 
 # Export to FASTA
