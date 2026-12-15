@@ -59,18 +59,6 @@ class BinTaxonomy(BaseModel):
         """Returns the computed taxon name, based on the classification string."""
         parsed_classification = self._parse_classification()
 
-        if self.tax_source == "ncbi":
-            try:
-                taxon_name = EnaSubmittableTaxonomy().ena_suggest_lineage_taxid(
-                    lineage=self.tax_classification
-                )
-                if taxon_name:
-                    self.taxid = taxon_name.get("taxId")
-                    self.taxon_name = taxon_name.get("scientificName")
-                    return
-            except (HTTPError, ValueError) as e:
-                logger.warning(f"Failed to generate submittable taxon name: {e}")
-
         order = ["s", "g", "f", "o", "c", "p", "k", "d"]
 
         for rank in order:
@@ -82,6 +70,24 @@ class BinTaxonomy(BaseModel):
                     else:
                         self.taxon_name = f"{value} sp."
                     return
+
+    def lookup_submittable_taxon(self) -> None:
+        """Replace the taxon name and taxid with an ENA submittable taxon.
+
+        Only applies to NCBI taxonomy. This queries ENA, so it is called explicitly
+        during import rather than on construction, which also happens when reading
+        BINS files.
+        """
+        if self.tax_source == "ncbi":
+            try:
+                taxon_name = EnaSubmittableTaxonomy().ena_suggest_lineage_taxid(
+                    lineage=self.tax_classification
+                )
+                if taxon_name:
+                    self.taxid = taxon_name.get("taxId")
+                    self.taxon_name = taxon_name.get("scientificName")
+            except (HTTPError, ValueError) as e:
+                logger.warning(f"Failed to generate submittable taxon name: {e}")
 
     def _parse_classification(self) -> dict[str, str | None]:
         """

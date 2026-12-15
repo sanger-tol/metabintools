@@ -8,6 +8,7 @@ import pytest
 from metabintools.dataclasses.bin_taxonomy import BinTaxonomy
 from metabintools.ena_taxonomy import ena_taxonomy
 from metabintools.ena_taxonomy.ena_taxonomy import EnaSubmittableTaxonomy
+from metabintools.import_data.taxonomy import TaxonomyReader
 
 
 class FakeResponse:
@@ -105,7 +106,34 @@ def test_bin_taxonomy_serialises_ena_taxid_without_warning(fake_ena):
             tax_source="ncbi",
             tax_classification=lineage("Bacteroides", "Bacteroides fragilis"),
         )
+        taxonomy.lookup_submittable_taxon()
         payload = taxonomy.model_dump_json()
 
     assert taxonomy.taxid == 1
     assert '"taxid":1' in payload
+
+
+def test_reading_bin_taxonomy_does_not_query_ena(fake_ena):
+    BinTaxonomy.model_validate(
+        {
+            "tax_source": "ncbi",
+            "tax_classification": lineage("Bacteroides", "Bacteroides fragilis"),
+        }
+    )
+
+    assert not fake_ena["requested"]
+
+
+def test_ncbi_taxonomy_import_looks_up_submittable_taxon(fake_ena, tmp_path):
+    path = tmp_path / "gtdbtk_ncbi.tsv"
+    path.write_text(
+        "Genome ID\tMajority vote NCBI classification\n"
+        f"bin1\t{lineage('Bacteroides', 'Bacteroides fragilis')}\n"
+    )
+
+    taxonomy = TaxonomyReader._read_taxonomy_file(
+        path, "Genome ID", "Majority vote NCBI classification", "ncbi"
+    )
+
+    assert taxonomy["bin1"].taxid == 1
+    assert taxonomy["bin1"].taxon_name == "Bacteroides sp."

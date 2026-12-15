@@ -35,6 +35,7 @@ class TaxonomyReader:
                     tax_source=taxonomy_source,
                     tax_classification=classification,
                 )
+                out_taxonomy[bin_name].lookup_submittable_taxon()
         return out_taxonomy
 
     def add_taxonomy(
