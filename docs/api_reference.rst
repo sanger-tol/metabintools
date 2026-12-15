@@ -194,7 +194,7 @@ Here's an example of using metabintools as a Python library:
    binset = BinSet(contigs=contigs, bins=bins)
 
    # Filter bins
-   filtered = binset.filter_bins("completeness >= 0.9")
+   filtered = binset.filter_bins("completeness >= 90")
 
    # Export to FASTA
    from metabintools.export.binset_exporter import BinSetExporter

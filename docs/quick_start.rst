@@ -60,7 +60,7 @@ Filter bins based on quality criteria:
 
 .. code-block:: bash
 
-   metabintools view project.bins 'completeness >= 0.9 and contamination <= 0.05' -o hq.bins
+   metabintools view project.bins 'completeness >= 90 and contamination <= 5' -o hq.bins
 
 Or use MiMAG quality levels if you have the required data:
 
@@ -97,7 +97,7 @@ One of the key features of metabintools is composability via Unix pipes. This al
 
 .. code-block:: bash
 
-   metabintools view project.bins 'group == "metabat" and completeness >= 0.8' -z | \
+   metabintools view project.bins 'group == "metabat" and completeness >= 80' -z | \
      metabintools export fasta -o filtered_bins/
 
 **Merge multiple binsets and filter:**
@@ -105,13 +105,13 @@ One of the key features of metabintools is composability via Unix pipes. This al
 .. code-block:: bash
 
    metabintools merge set1.bins.zstd set2.bins.zstd -z | \
-     metabintools view - 'contamination <= 0.1' -o merged_hq.bins.zstd
+     metabintools view - 'contamination <= 10' -o merged_hq.bins.zstd
 
 **Extract high-quality archaeal bins:**
 
 .. code-block:: bash
 
-   metabintools view project.bins 'tax_phylum == "Archaea" and completeness >= 0.85' -o archaea_hq.bins
+   metabintools view project.bins 'tax_phylum == "Archaea" and completeness >= 85' -o archaea_hq.bins
 
 Common Filter Expressions
 --------------------------
@@ -120,13 +120,13 @@ Filter by quality:
 
 .. code-block:: bash
 
-   metabintools view input.bins 'completeness >= 0.9' -o output.bins
+   metabintools view input.bins 'completeness >= 90' -o output.bins
 
 Filter by contamination:
 
 .. code-block:: bash
 
-   metabintools view input.bins 'contamination <= 0.05' -o output.bins
+   metabintools view input.bins 'contamination <= 5' -o output.bins
 
 Filter by size:
 
@@ -144,6 +144,6 @@ Combine multiple conditions:
 
 .. code-block:: bash
 
-   metabintools view input.bins 'completeness >= 0.9 and contamination <= 0.05 and tax_kingdom == "Bacteria"' -o output.bins
+   metabintools view input.bins 'completeness >= 90 and contamination <= 5 and tax_kingdom == "Bacteria"' -o output.bins
 
 See :doc:`cli_reference` for more details on available filter fields and commands.

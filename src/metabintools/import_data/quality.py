@@ -16,7 +16,6 @@ class QualityReader:
         bin_id_col: str,
         completeness_col: str,
         contamination_col: str,
-        is_percentage: bool = False,
     ) -> dict[str, tuple[float, float]]:
         """Generic CSV parser for quality tools."""
         results = {}
@@ -28,11 +27,6 @@ class QualityReader:
                     float(row[completeness_col]),
                     float(row[contamination_col]),
                 )
-                if is_percentage:
-                    results[bin_id] = (
-                        results[bin_id][0] / 100,
-                        results[bin_id][1] / 100,
-                    )
         return results
 
     def add_quality_scores(
@@ -55,7 +49,6 @@ class QualityReader:
                 "Bin Id",
                 "completeness",
                 "contamination",
-                is_percentage=True,
             )
         elif qc_tool == QualityTool.checkm2:
             results = self._parse_quality_csv(
@@ -63,11 +56,10 @@ class QualityReader:
                 "Name",
                 "Completeness",
                 "Contamination",
-                is_percentage=True,
             )
         elif qc_tool == QualityTool.busco:
             results = self._parse_quality_csv(
-                quality_file, "Input_file", "Complete", "Duplicated", is_percentage=True
+                quality_file, "Input_file", "Complete", "Duplicated"
             )
         else:
             results = self._parse_quality_csv(
@@ -75,7 +67,6 @@ class QualityReader:
                 "File",
                 "Completeness",
                 "Contamination",
-                is_percentage=True,
             )
 
         out_bins = []

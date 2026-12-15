@@ -17,10 +17,10 @@ class BinStatistics(BaseModel):
     n50: int | None = Field(None, ge=0, description="N50 of the bin")
     coverage: float | None = Field(None, ge=0, description="Coverage of the bin")
     completeness: float | None = Field(
-        None, ge=0, le=1, description="Completeness of the bin"
+        None, ge=0, description="Completeness of the bin (percentage)"
     )
     contamination: float | None = Field(
-        None, ge=0, le=1, description="Contamination of the bin"
+        None, ge=0, description="Contamination of the bin (percentage)"
     )
     quality_tool: QualityTool | None = Field(
         None, description="Quality tool used to assess the bin"
@@ -49,17 +49,17 @@ class BinStatistics(BaseModel):
         ):
             conditions = {
                 MiMAG.HIGH: (
-                    self.contamination <= 0.05
+                    self.contamination <= 5
                     and self.n_unique_trnas >= 18
                     and self.has_5s
                     and self.has_16s
                     and self.has_23s
                     and (
-                        (self.completeness >= 0.5 and self.n_contigs == self.n_circular)
-                        or self.completeness >= 0.9
+                        (self.completeness >= 50 and self.n_contigs == self.n_circular)
+                        or self.completeness >= 90
                     )
                 ),
-                MiMAG.MEDIUM: self.completeness >= 0.5 and self.contamination <= 0.1,
+                MiMAG.MEDIUM: self.completeness >= 50 and self.contamination <= 10,
                 MiMAG.LOW: True,
             }
             self.mimag = next(quality for quality, met in conditions.items() if met)

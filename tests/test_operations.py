@@ -267,8 +267,8 @@ class TestFiltering:
 
     def test_filter_by_completeness(self, binset_with_quality):
         """Test filtering bins by completeness score."""
-        # Bins in test data have completeness > 0.99 (normalized from 99%)
-        filtered = binset_with_quality.filter_bins("completeness > 0.99")
+        # Bins in test data have completeness > 99 (percentages)
+        filtered = binset_with_quality.filter_bins("completeness > 99")
         assert filtered.bins is not None
         assert len(filtered.bins) == 2
 
@@ -282,7 +282,7 @@ class TestFiltering:
     def test_filter_with_and_operator(self, binset_with_quality):
         """Test filtering with AND logic."""
         filtered = binset_with_quality.filter_bins(
-            "completeness > 0.99 and contamination < 0.02"
+            "completeness > 99 and contamination < 2"
         )
         assert filtered.bins is not None
         assert len(filtered.bins) == 2
@@ -314,7 +314,7 @@ class TestFiltering:
 
     def test_filter_empty_result(self, binset_with_quality):
         """Test filter that returns no results."""
-        filtered = binset_with_quality.filter_bins("completeness < 0.5")
+        filtered = binset_with_quality.filter_bins("completeness < 50")
         assert filtered.bins is not None
         assert len(filtered.bins) == 0
 
@@ -484,7 +484,7 @@ class TestBinSetOperations:
         binset = binset.add_bin_taxonomy(taxonomy_file, TaxonomyTool.gtdbtk)
 
         # Filter
-        binset = binset.filter_bins("completeness > 0.99")
+        binset = binset.filter_bins("completeness > 99")
 
         # Rename
         binset = binset.rename_bins("hq_{tax_phylum}_{group}")
@@ -599,8 +599,8 @@ class TestQualityTools:
         assert bin1.statistics is not None
         assert bin1.statistics.completeness is not None
         assert bin1.statistics.contamination is not None
-        assert 0 <= bin1.statistics.completeness <= 1
-        assert 0 <= bin1.statistics.contamination <= 1
+        assert bin1.statistics.completeness >= 0
+        assert bin1.statistics.contamination >= 0
         assert bin1.statistics.quality_tool == QualityTool.checkm2
 
     def test_add_checkm_v1_quality_scores(
@@ -624,9 +624,9 @@ class TestQualityTools:
         assert bin1.statistics is not None
         assert bin1.statistics.completeness is not None
         assert bin1.statistics.contamination is not None
-        # CheckM values should be converted to 0-1 range (percentages)
-        assert 0 <= bin1.statistics.completeness <= 1
-        assert 0 <= bin1.statistics.contamination <= 1
+        # CheckM values are kept as percentages
+        assert bin1.statistics.completeness >= 0
+        assert bin1.statistics.contamination >= 0
         assert bin1.statistics.quality_tool == QualityTool.checkm
 
     def test_add_busco_quality_scores(
@@ -651,9 +651,9 @@ class TestQualityTools:
         # BUSCO uses 'Complete' for completeness and 'Duplicated' for contamination
         assert bin1.statistics.completeness is not None
         assert bin1.statistics.contamination is not None
-        # Values should be normalized to 0-1 range
-        assert 0 <= bin1.statistics.completeness <= 1
-        assert 0 <= bin1.statistics.contamination <= 1
+        # Values are kept as percentages
+        assert bin1.statistics.completeness >= 0
+        assert bin1.statistics.contamination >= 0
         assert bin1.statistics.quality_tool == QualityTool.busco
 
     def test_quality_scores_preserved_after_filter(
@@ -665,7 +665,7 @@ class TestQualityTools:
         with_quality = binset.add_bin_quality_scores(quality_file, QualityTool.checkm2)
 
         # Filter bins
-        filtered = with_quality.filter_bins("completeness > 0.95")
+        filtered = with_quality.filter_bins("completeness > 95")
 
         # Verify quality preserved
         assert filtered.bins is not None
@@ -751,7 +751,7 @@ class TestQualityTools:
         assert busco_bin1.statistics is not None
         assert busco_bin1.statistics.completeness is not None
         # BUSCO Complete value should be high for this test data
-        assert busco_bin1.statistics.completeness > 0.8
+        assert busco_bin1.statistics.completeness > 80
 
     def test_quality_scores_roundtrip_with_serialization(
         self, assembly_contigs, bin_files, quality_file, tmp_path

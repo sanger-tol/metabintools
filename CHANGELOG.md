@@ -3,6 +3,11 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [[0.7.0](https://github.com/sanger-tol/metabintools/releases/tag/0.6.0)] - [2026-12-15]
+
+- Completeness and contamination are now stored as percentages (0-100, as reported by CheckM, CheckM2 and BUSCO) rather than converted to fractions. Filter expressions and the MiMAG thresholds use percentages accordingly (e.g. `completeness >= 90 and contamination <= 5`).
+- Contamination values above 100% are accepted, and completeness is no longer capped at 100. BINS files created with earlier versions store fractions and need to be re-imported from the original quality reports to match this convention.
+
 ## [[0.6.0](https://github.com/sanger-tol/metabintools/releases/tag/0.6.0)] - [2026-12-11]
 
 - FASTA export (`export fasta`) now writes bins in parallel. The new `--threads/-t` option sets the number of workers (default: CPU count).

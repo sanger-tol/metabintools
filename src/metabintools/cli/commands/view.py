@@ -41,7 +41,7 @@ from metabintools.query.query_parser import get_available_fields
 @click.argument(
     "query",
     required=False,
-    help="Filter query expression (e.g., 'group == \"high_quality\" and completeness >= 0.9')",
+    help="Filter query expression (e.g., 'group == \"high_quality\" and completeness >= 90')",
 )
 def view_bins(
     binsfile: IO | None,
@@ -57,13 +57,13 @@ def view_bins(
         metabintools filter input.bin 'group == "high_quality"' -o output.bin
 
         # Filter by completeness and contamination
-        metabintools filter input.bin 'completeness >= 0.9 and contamination <= 0.05' -o output.bin
+        metabintools filter input.bin 'completeness >= 90 and contamination <= 5' -o output.bin
 
         # Filter by taxonomy
         metabintools filter input.bin 'phylum == "Bacteroidetes"' -o output.bin
 
         # Combine multiple conditions
-        metabintools filter input.bin 'group == "archaea" and completeness >= 0.8' -o output.bin
+        metabintools filter input.bin 'group == "archaea" and completeness >= 80' -o output.bin
     """
     try:
         if list_fields:

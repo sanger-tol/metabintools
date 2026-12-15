@@ -294,10 +294,10 @@ Examples:
 .. code-block:: bash
 
    # Filter by quality
-   metabintools view project.bins 'completeness >= 0.9' -o hq.bins
+   metabintools view project.bins 'completeness >= 90' -o hq.bins
 
    # Filter by multiple criteria
-   metabintools view project.bins 'completeness >= 0.9 and contamination <= 0.05' -o hq.bins
+   metabintools view project.bins 'completeness >= 90 and contamination <= 5' -o hq.bins
 
    # Filter by taxonomy
    metabintools view project.bins 'phylum == "Bacteroidetes"' -o output.bins
@@ -315,8 +315,8 @@ Available filter fields (see ``--list-fields`` for complete list):
 - **length**: Total bin size in bp
 - **n_contigs**: Number of contigs
 - **n_circular**: Number of circular contigs
-- **completeness**: Completeness estimate (0.0-1.0)
-- **contamination**: Contamination estimate (0.0-1.0)
+- **completeness**: Completeness estimate (0-100)
+- **contamination**: Contamination estimate (0-100)
 - **coverage**: Average coverage
 - **mimag**: MiMAG quality level (high, medium, low)
 - **kingdom, phylum, class, order, family, genus, species**: Taxonomy fields
