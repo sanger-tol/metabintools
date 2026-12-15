@@ -16,15 +16,24 @@ class TaxonomyReader:
         bin_name_column: str,
         classification_column: str,
         taxonomy_source: str,
+        map_unclassified_to_unknown: bool = False,
     ) -> dict[str, BinTaxonomy]:
         out_taxonomy = {}
         with open(file, "r") as f:
             reader = csv.DictReader(f, delimiter="\t")
             for result in reader:
                 bin_name = get_basename(result[bin_name_column])
+                classification = result[classification_column]
+                # GTDB-NCBI tables use "Unclassified" for bins without a taxonomy;
+                # BinTaxonomy represents that case as "unknown".
+                if (
+                    map_unclassified_to_unknown
+                    and classification.strip().lower() == "unclassified"
+                ):
+                    classification = "unknown"
                 out_taxonomy[bin_name] = BinTaxonomy(
                     tax_source=taxonomy_source,
-                    tax_classification=result[classification_column],
+                    tax_classification=classification,
                 )
         return out_taxonomy
 
@@ -41,7 +50,11 @@ class TaxonomyReader:
             )
         elif taxonomy_source == "gtdbtk_ncbi":
             taxonomy = self._read_taxonomy_file(
-                taxonomy_file, "Genome ID", "Majority vote NCBI classification", "ncbi"
+                taxonomy_file,
+                "Genome ID",
+                "Majority vote NCBI classification",
+                "ncbi",
+                map_unclassified_to_unknown=True,
             )
         elif taxonomy_source == "manual":
             taxonomy = self._read_taxonomy_file(
