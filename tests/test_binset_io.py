@@ -1,5 +1,6 @@
 """Tests for streaming BINS file reads and sequence-less reads."""
 
+import csv
 import io
 from contextlib import ExitStack
 from itertools import chain
@@ -316,6 +317,30 @@ class TestAnnotationStore:
         ]
         for path in expected:
             assert (actual_dir / path.name).read_text() == path.read_text()
+
+    def test_contig_summary_via_store_matches_in_memory(self, tmp_path):
+        payload, first = TestIncludeAnnotations._annotated_payload()
+        expected_path = tmp_path / "expected.tsv"
+        actual_path = tmp_path / "actual.tsv"
+
+        BinSetExporter(
+            BinSet.read_binsfile(io.BytesIO(payload))
+        ).write_contig_summary_tsv(output_path=expected_path)
+        with AnnotationStore() as store:
+            light = BinSet.read_binsfile(
+                io.BytesIO(payload),
+                include_sequences=False,
+                annotation_store=store,
+            )
+            BinSetExporter(light, annotations=store).write_contig_summary_tsv(
+                output_path=actual_path
+            )
+
+        assert actual_path.read_text() == expected_path.read_text()
+        with actual_path.open(newline="") as f:
+            rows = {row["id"]: row for row in csv.DictReader(f, delimiter="\t")}
+        assert rows[first]["trnas"] == "Ala"
+        assert rows[first]["has_16s"] == "True"
 
     def test_store_requires_include_annotations(self):
         payload, _ = TestIncludeAnnotations._annotated_payload()

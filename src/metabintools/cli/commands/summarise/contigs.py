@@ -4,6 +4,7 @@ from typing import IO
 import click
 from loguru import logger
 
+from metabintools.dataclasses.annotation_store import AnnotationStore
 from metabintools.dataclasses.binset import BinSet
 from metabintools.export.binset_exporter import BinSetExporter
 
@@ -30,12 +31,19 @@ def summarise_contigs(
     """Write a summary of the bins in the BINS file to the output."""
     try:
         logger.info("Reading BINS file(s)...")
-        binset = BinSet.read_binsfile(binsfile, include_sequences=False)
+        with AnnotationStore() as annotations:
+            binset = BinSet.read_binsfile(
+                binsfile,
+                include_sequences=False,
+                annotation_store=annotations,
+            )
 
-        output_path = Path(output)
-        logger.info(f"Writing contig summary to {output_path}")
+            output_path = Path(output)
+            logger.info(f"Writing contig summary to {output_path}")
 
-        BinSetExporter(binset).write_contig_summary_tsv(output_path=output_path)
+            BinSetExporter(binset, annotations=annotations).write_contig_summary_tsv(
+                output_path=output_path
+            )
 
         logger.info("Contig summary completed successfully.")
 

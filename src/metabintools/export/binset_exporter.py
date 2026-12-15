@@ -211,19 +211,20 @@ class BinSetExporter:
 
     def summarise_contigs(
         self,
-    ) -> list[dict[str, str | int | float | None]]:
+    ) -> Iterator[dict[str, str | int | float | None]]:
         """
-        Summarise the contigs in the binset.
+        Summarise the contigs in the binset, one dictionary per contig.
 
-        Returns:
-            A list of dictionaries, each representing a contig.
+        The tRNA and rRNA columns are computed from each contig's annotations, which
+        are read from the annotation store when one is given.
         """
-        out_list = []
-        for contig in self.binset.contigs.values():
-            contig_dict = contig.model_dump(exclude={"annotations", "sequence"})
+        for contig_id, contig in self.binset.contigs.items():
+            annotated = contig.model_copy(
+                update={"annotations": self._annotations(contig_id, contig)}
+            )
+            contig_dict = annotated.model_dump(exclude={"annotations", "sequence"})
             contig_dict.update({"trnas": ",".join(contig_dict["trnas"])})
-            out_list.append(contig_dict)
-        return out_list
+            yield contig_dict
 
     def write_contig_summary_tsv(self, output_path: Path) -> None:
         """
@@ -232,17 +233,17 @@ class BinSetExporter:
         Args:
             output_path: Path to write the TSV file to.
         """
-        summarised = self.summarise_contigs()
-        if not summarised:
+        rows = self.summarise_contigs()
+        first = next(rows, None)
+        if first is None:
             logger.warning("No contigs to write.")
             return
 
         with atomic_path(output_path) as tmp, open(tmp, "w", newline="") as f:
-            writer = csv.DictWriter(
-                f, fieldnames=list(summarised[0].keys()), delimiter="\t"
-            )
+            writer = csv.DictWriter(f, fieldnames=list(first.keys()), delimiter="\t")
             writer.writeheader()
-            writer.writerows(summarised)
+            writer.writerow(first)
+            writer.writerows(rows)
 
 
 def export_contig2bin(
