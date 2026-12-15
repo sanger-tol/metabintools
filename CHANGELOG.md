@@ -5,21 +5,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
 - **Breaking:** BINS files are now written in BINS 1.0, a zstd-compressed tab-separated format with `@HD`, `@PG`, `BIN`, `CONTIG` and `ANNOT` lines, read and written one line at a time. The JSON format is no longer read or written, so existing `.bins` files must be regenerated from their source data. See `docs/file_format.rst`.
 - Each program call that writes a BINS file appends an `@PG` header line recording the command line. Merged files keep the `@PG` lines of their inputs, renumbered in timestamp order.
+
+### Dependencies
+
 - The `ijson` dependency has been removed.
-- `view`, `rename` and `trim` copy the `CONTIG` and `ANNOT` lines through without building contig or annotation objects. The `summarise bins`, `summarise groups` and `export contig2bin` commands stop reading at the first `CONTIG` line. `trim` still checks that every referenced contig is present, and `view`, `rename` and `summarise` do not check the contents of `CONTIG` and `ANNOT` lines.
 
 ## [[0.7.1](https://github.com/sanger-tol/metabintools/releases/tag/0.7.1)] - [2026-12-15]
+
+### Fixed
 
 - `import taxonomy --tool gtdbtk_ncbi` now accepts `Unclassified` in the `Majority vote NCBI classification` column and stores those bins as `unknown`, instead of failing validation. GTDB-Tk and manual taxonomy files are unchanged.
 
 ## [[0.7.0](https://github.com/sanger-tol/metabintools/releases/tag/0.7.0)] - [2026-12-15]
 
+### Added
+
 - Completeness and contamination are now stored as percentages (0-100, as reported by CheckM, CheckM2 and BUSCO) rather than converted to fractions. Filter expressions and the MiMAG thresholds use percentages accordingly (e.g. `completeness >= 90 and contamination <= 5`).
 - Contamination values above 100% are accepted, and completeness is no longer capped at 100. BINS files created with earlier versions store fractions and need to be re-imported from the original quality reports to match this convention.
 
 ## [[0.6.0](https://github.com/sanger-tol/metabintools/releases/tag/0.6.0)] - [2026-12-11]
+
+### Added
 
 - FASTA export (`export fasta`) now writes bins in parallel. The new `--threads/-t` option sets the number of workers (default: CPU count).
 - Gzipped FASTA output now uses compression level 6 instead of Python's default of 9, which is much faster with only a small increase in file size.
