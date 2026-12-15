@@ -1,9 +1,11 @@
 """Tests for ENA submittable taxon lookup and its caching, with requests mocked."""
 
+import warnings
 from collections import Counter
 
 import pytest
 
+from metabintools.dataclasses.bin_taxonomy import BinTaxonomy
 from metabintools.ena_taxonomy import ena_taxonomy
 from metabintools.ena_taxonomy.ena_taxonomy import EnaSubmittableTaxonomy
 
@@ -36,7 +38,7 @@ def fake_ena(monkeypatch):
     requested = Counter()
     routes = {
         "suggest-for-submission/Bacteroides sp.": [
-            {"taxId": 1, "scientificName": "Bacteroides sp."}
+            {"taxId": "1", "scientificName": "Bacteroides sp."}
         ],
     }
 
@@ -94,3 +96,16 @@ def test_repeated_lineage_makes_no_new_requests(fake_ena):
 
     assert second == first
     assert sum(requested.values()) == calls_after_first
+
+
+def test_bin_taxonomy_serialises_ena_taxid_without_warning(fake_ena):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        taxonomy = BinTaxonomy(
+            tax_source="ncbi",
+            tax_classification=lineage("Bacteroides", "Bacteroides fragilis"),
+        )
+        payload = taxonomy.model_dump_json()
+
+    assert taxonomy.taxid == 1
+    assert '"taxid":1' in payload

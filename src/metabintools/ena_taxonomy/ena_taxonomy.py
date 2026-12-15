@@ -53,7 +53,7 @@ class EnaSubmittableTaxonomy:
         )
 
         result = {
-            "taxId": taxid_results[0]["taxId"],
+            "taxId": int(taxid_results[0]["taxId"]),
             "scientificName": taxid_results[0]["scientificName"],
         }
 
