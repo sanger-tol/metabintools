@@ -1,6 +1,6 @@
 [project]
 name = "metabintools"
-version = "0.7.1"
+version = "0.8.0"
 description = "A toolkit for collating and manipulating metagenome bins."
 readme = "README.md"
 authors = [
