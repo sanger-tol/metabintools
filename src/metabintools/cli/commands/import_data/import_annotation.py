@@ -1,4 +1,3 @@
-import sys
 from contextlib import ExitStack
 from pathlib import Path
 from typing import IO

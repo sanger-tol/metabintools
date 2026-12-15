@@ -7,16 +7,16 @@ from metabintools.enums import MiMAG
 
 
 def make_stats(**overrides) -> BinStatistics:
-    values = dict(
-        n_contigs=10,
-        n_circular=0,
-        completeness=95,
-        contamination=2,
-        n_unique_trnas=20,
-        has_5s=True,
-        has_16s=True,
-        has_23s=True,
-    )
+    values = {
+        "n_contigs": 10,
+        "n_circular": 0,
+        "completeness": 95,
+        "contamination": 2,
+        "n_unique_trnas": 20,
+        "has_5s": True,
+        "has_16s": True,
+        "has_23s": True,
+    }
     values.update(overrides)
     return BinStatistics(**values)
 

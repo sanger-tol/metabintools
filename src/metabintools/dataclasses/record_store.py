@@ -18,7 +18,10 @@ class RecordStore:
     """
 
     def __init__(self, directory: Path | None = None):
-        self._file: IO[bytes] = tempfile.TemporaryFile(dir=directory or Path.cwd())
+        # Owned by the store, and closed in close(), so it cannot be a with-block.
+        self._file: IO[bytes] = tempfile.TemporaryFile(  # noqa: SIM115
+            dir=directory or Path.cwd()
+        )
         self._index: dict[str, tuple[int, int]] = {}
         self._offset = 0
         self._dirty = False
