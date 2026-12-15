@@ -375,7 +375,7 @@ def write_group_summary_tsv(
 
     for summary in summaries:
         group = summary["group"]
-        mimag = summary["mimag"]
+        mimag = summary.get("mimag")
 
         if out_dict.get(group) is None:
             out_dict[group] = {

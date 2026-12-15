@@ -977,11 +977,22 @@ class TestStreamingCommands:
     def test_bin_only_commands_ignore_contig_section_after_first_contig(
         self, cli_runner, tmp_path, command
     ):
-        # summarise groups needs statistics on every bin (pre-existing limitation).
-        bin_with_stats = f"{_BIN_C1_C3}\tcompleteness=0.99"
-        src = _bins_file(tmp_path, bin_with_stats, "CONTIG\tbroken", "not a record")
+        # Bins without statistics have no mimag key, so they are counted as unknown.
+        src = _bins_file(tmp_path, _BIN_C1_C3, "CONTIG\tbroken", "not a record")
         out = tmp_path / "out.tsv"
         result = cli_runner.invoke(cli, [*command, str(src), "-o", str(out)])
 
         assert result.exit_code == 0, result.output
         assert out.read_text()
+
+    def test_summarise_groups_counts_bins_without_statistics_as_unknown(
+        self, cli_runner, tmp_path
+    ):
+        src = _bins_file(tmp_path, _BIN_C1_C3, _C1, _C3)
+        out = tmp_path / "groups.tsv"
+        result = cli_runner.invoke(
+            cli, ["summarise", "groups", str(src), "-o", str(out)]
+        )
+
+        assert result.exit_code == 0, result.output
+        assert out.read_text().splitlines()[1:] == ["g\t1\t0\t0\t0\t1"]
